@@ -1221,8 +1221,9 @@ sudo ./install-service.sh</pre>
                 Der Token oben ist der <strong style="color:var(--text)">einzige Schlüssel</strong>. Der MCP-Server lädt ihn automatisch aus der Datenbank — kein Eintrag in <code style="font-family:var(--mono)">.env</code> erforderlich.
                 <br><br>
                 <strong style="color:var(--text)">1. MCP-Container starten:</strong>
+                <div style="color:var(--text-dim)">Zuerst MCP oben aktivieren und speichern. Den Befehl dann auf dem Server im Installationsordner ausführen (z.B. <code style="font-family:var(--mono)">cd /opt/spacecaptain</code>).</div>
                 <div style="position:relative;margin:8px 0">
-                  <pre style="background:var(--bg);border:1px solid var(--border);border-radius:4px;padding:10px 40px 10px 12px;font-size:13px;overflow-x:auto;color:var(--text);margin:0">docker compose --profile mcp up -d --build mcp_server</pre>
+                  <pre style="background:var(--bg);border:1px solid var(--border);border-radius:4px;padding:10px 40px 10px 12px;font-size:13px;overflow-x:auto;color:var(--text);margin:0">BUILD_NR=$(git rev-list --count HEAD) docker compose --profile mcp up -d --build mcp_server</pre>
                   <button onclick="copyPre(this.previousElementSibling,this)" title="Kopieren" style="position:absolute;top:6px;right:6px;background:var(--surface2);border:1px solid var(--border);border-radius:4px;padding:2px 7px;font-size:13px;cursor:pointer;color:var(--text-dim)">⎘</button>
                 </div>
                 <strong style="color:var(--text)">2. In Claude Code eintragen (einmalig):</strong>
