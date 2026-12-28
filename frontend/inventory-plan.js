@@ -26,7 +26,7 @@
     if (parent) parent.appendChild(e);
     return e;
   }
-  // Beschriftung, die in die Box passt: umbrechen, Schrift verkleinern, zuletzt mit «…» kürzen (der volle Text steht als Tooltip daran)
+  // Beschriftung, die in die Box passt: umbrechen, Schrift verkleinern, zuletzt mit «…» kürzen (`ok` = nichts gekürzt; der volle Text steht als Tooltip am Element)
   const CHAR_W = 0.62;                                           // Breite eines Zeichens in Schrifthöhen (fett, eher grosszügig geschätzt)
   function fitText(txt, w, h, maxSize, minSize, pad) {
     const aw = Math.max(1, w - 2 * pad), ah = Math.max(1, h - pad);
@@ -44,18 +44,59 @@
     };
     for (let size = maxSize; size >= minSize; size *= 0.92) {
       const { lines, n } = wrap(size);
-      if (lines.length * size * 1.15 <= ah && lines.every(l => l.length <= n)) return { size, lines };
+      if (lines.length * size * 1.15 <= ah && lines.every(l => l.length <= n)) return { size, lines, ok: true };
     }
     const size = minSize, { lines, n } = wrap(size), maxLines = Math.max(1, Math.floor(ah / (size * 1.15)));
     const cut = lines.slice(0, maxLines).map(l => clip(l, n));
     if (lines.length > maxLines) cut[cut.length - 1] = clip(cut[cut.length - 1] + '…', n);
-    return { size, lines: cut };
+    return { size, lines: cut, ok: lines.length * size * 1.15 <= ah && lines.every(l => l.length <= n) };
   }
-  function drawLabel(parent, txt, fit, attrs, anchorX, topY) {
+  function drawLabel(parent, fit, attrs, anchorX, topY) {
     const t = svgEl('text', Object.assign({ 'font-size': fit.size, 'font-weight': 700, 'pointer-events': 'none' }, attrs), parent);
     fit.lines.forEach((l, i) => { const ts = svgEl('tspan', { x: anchorX, y: topY + fit.size * (0.85 + i * 1.15) }, t); ts.textContent = l; });
-    svgEl('title', {}, t).textContent = txt;
     return t;
+  }
+  const HALO = { stroke: 'var(--surface)', 'stroke-opacity': .85, 'paint-order': 'stroke', 'stroke-linejoin': 'round' };   // heller Rand: lesbar auf Linien des Grundrisses
+  const labelBox = (size, lines) => ({ w: Math.max(...lines.map(l => l.length)) * size * CHAR_W, h: lines.length * size * 1.15 });
+  const overlaps = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+  function worldBox(p) {                                       // Umgebung eines (gedrehten) Elements, achsparallel
+    const a = (p.rot || 0) * Math.PI / 180, c = Math.abs(Math.cos(a)), s = Math.abs(Math.sin(a));
+    const w = p.w * c + p.h * s, h = p.w * s + p.h * c;
+    return { x: p.x + (p.w - w) / 2, y: p.y + (p.h - h) / 2, w, h };
+  }
+  function contains(o, x, y) {                                 // liegt der Punkt im Element (gedrehtes Rechteck oder Vieleck)?
+    if (o.points) {
+      let inside = false;
+      for (let i = 0, j = o.points.length - 1; i < o.points.length; j = i++) {
+        const [xi, yi] = o.points[i], [xj, yj] = o.points[j];
+        if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) inside = !inside;
+      }
+      return inside;
+    }
+    const p = o.plan, a = -(p.rot || 0) * Math.PI / 180, dx = x - p.x - p.w / 2, dy = y - p.y - p.h / 2;
+    return Math.abs(dx * Math.cos(a) - dy * Math.sin(a)) <= p.w / 2 + .01 && Math.abs(dx * Math.sin(a) + dy * Math.cos(a)) <= p.h / 2 + .01;
+  }
+  // Freie Stelle für einen Text im Element, an der er kein Hindernis berührt: möglichst gross, dann möglichst weit oben links
+  function findSpot(o, txt, obstacles, maxSize, minSize, pad) {
+    const b = worldBox(o.plan), obs = obstacles.filter(q => overlaps(q, b)), words = String(txt).split(/\s+/).filter(Boolean);
+    if (!words.length) return null;
+    const odd = !!o.points || (o.plan.rot || 0) % 90 !== 0;
+    for (let size = maxSize; size >= minSize * .99; size *= .88) {
+      for (const lines of words.length > 1 ? [[words.join(' ')], fitText(txt, Math.max(...words.map(w => w.length)) * size * CHAR_W + 1, 1e6, size, size, 0).lines] : [words]) {
+        const { w, h } = labelBox(size, lines), xEnd = b.x + b.w - pad - w, yEnd = b.y + b.h - pad - h;
+        if (xEnd < b.x + pad || yEnd < b.y + pad) continue;
+        const xs = [b.x + pad, xEnd], ys = [b.y + pad, yEnd];
+        for (const q of obs) { xs.push(q.x + q.w + pad, q.x - w - pad); ys.push(q.y + q.h + pad, q.y - h - pad); }
+        if (odd) for (let i = 1; i < 10; i++) { xs.push(b.x + pad + (xEnd - b.x - pad) * i / 10); ys.push(b.y + pad + (yEnd - b.y - pad) * i / 10); }
+        const asc = (v, lo, hi) => [...new Set(v)].filter(n => n >= lo && n <= hi).sort((m, n) => m - n);
+        for (const y of asc(ys, b.y + pad, yEnd)) for (const x of asc(xs, b.x + pad, xEnd)) {
+          if (odd && ![0, .5, 1].every(i => [0, .5, 1].every(j => contains(o, x + w * i, y + h * j)))) continue;
+          const box = { x: x - pad / 2, y: y - pad / 2, w: w + pad, h: h + pad };
+          if (!obs.some(q => overlaps(q, box))) return { x, y, w, h, size, lines };
+        }
+      }
+    }
+    return null;
   }
   const snap = (v) => Math.round(v / SNAP) * SNAP;
   const clamp = (v, lo, hi) => Math.min(Math.max(v, lo), hi);
@@ -208,6 +249,7 @@
       for (const kind of KIND_ORDER) {
         for (const o of list(kind).filter(x => visible(kind, x)).sort((a, b) => weight(kind, a) - weight(kind, b))) drawElement(kind, o);
       }
+      drawLabels({ x: x0 - mg, y: y0 - mg, w: x1 - x0 + 2 * mg, h: y1 - y0 + 2 * mg });
       if (opts.editable && sel) drawHandle();
       drawTemp();
       applyZoom();
@@ -222,6 +264,7 @@
       const g = svgEl('g', { class: cls.join(' '), 'data-kind': kind, 'data-id': o.id, transform: `rotate(${p.rot || 0} ${cx} ${cy})` }, svg);
       const rot = ((p.rot || 0) % 180 + 180) % 180;
       const vw = rot === 90 ? p.h : p.w, vh = rot === 90 ? p.w : p.h;
+      svgEl('title', {}, g).textContent = labelFor(kind, o);
 
       if (kind === 'room' && (o.kind === 'tuer' || o.kind === 'durchgang')) {            // Lücke in der Wand, bei Türen mit Schwenkbogen
         const gh = Math.max(p.h, (data.room.wall_cm || 0) + 4);                      // die Lücke ist mindestens so dick wie die Wand
@@ -250,16 +293,16 @@
           svgEl('path', { d, fill: 'none', stroke: tracing || wall > 0 ? 'var(--accent)' : 'var(--text)', 'stroke-opacity': quiet ? .45 : wall > 0 && !tracing ? .9 : .85, 'stroke-width': quiet ? 1.5 : 2, 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none' }, g);   // feine Innenkante / Umriss
         }
         if (stairs) svgEl('rect', { x: p.x, y: p.y, width: p.w, height: p.h, fill: 'url(#invplan-stairs)', style: 'color:var(--text)', 'pointer-events': 'none' }, g);
+        if (!stairs) return;                                  // Raumnamen: drawLabels()
         let txt = o.name;
-        if (stairs && o.link_floor_id != null) {
+        if (o.link_floor_id != null) {
           const target = o.floor_id === floor ? o.link_floor_id : o.floor_id;
           const ti = floors().findIndex(f => f.id === target), ci = floors().findIndex(f => f.id === floor);
           txt += ` ${ti > ci ? '↑' : '↓'} ${(floors()[ti] || {}).name || ''}`;
         }
         const fmax = Math.max(22, span / 40), fit = fitText(txt, vw, vh, Math.min(fmax, vh * 0.5), fmax * 0.3, 4);
         const bh = fit.lines.length * fit.size * 1.15;
-        drawLabel(g, txt, fit, stairs ? { 'text-anchor': 'middle', fill: 'var(--text)', transform: `rotate(${-(p.rot || 0)} ${cx} ${cy})`, stroke: 'var(--surface)', 'stroke-width': 4, 'paint-order': 'stroke' }
-          : { fill: 'var(--text)', 'fill-opacity': .7 }, stairs ? cx : p.x + 10, stairs ? cy - bh / 2 : p.y + 6);
+        drawLabel(g, fit, { 'text-anchor': 'middle', fill: 'var(--text)', transform: `rotate(${-(p.rot || 0)} ${cx} ${cy})`, stroke: 'var(--surface)', 'stroke-width': 4, 'paint-order': 'stroke' }, cx, cy - bh / 2);
         return;
       }
 
@@ -268,16 +311,62 @@
       svgEl('rect', Object.assign({ class: 'invplan-shape', x: p.x, y: p.y, width: p.w, height: p.h, rx: kind === 'machine' ? 8 : 2, fill: color,
         stroke: color, 'stroke-width': kind === 'area' ? 3 : 2, 'stroke-dasharray': kind === 'area' ? '10 6' : null }, fill), g);
       if (hit) svgEl('rect', { class: 'invplan-pulse', x: p.x - span / 150, y: p.y - span / 150, width: p.w + span / 75, height: p.h + span / 75, rx: 10, fill: 'none', stroke: 'var(--accent)', 'stroke-width': 4, 'vector-effect': 'non-scaling-stroke', 'pointer-events': 'none' }, g);
-      // Beschriftung bleibt waagrecht (gegen die Drehung des Elements gedreht) und passt in die sichtbare Breite
-      const txt = labelFor(kind, o);
-      const fmax = Math.max(22, span / 40);
-      if (kind === 'area') {                                 // Bereichsname oben links, ungedreht, höchstens im oberen Drittel
-        const fit = fitText(txt, p.w, p.h * 0.34, Math.min(fmax, vh * 0.6), fmax * 0.3, 8);
-        drawLabel(g, txt, fit, { fill: 'var(--text)', 'fill-opacity': .8 }, p.x + 8, p.y + 4);
-      } else {
-        const fit = fitText(txt, vw, vh, Math.min(fmax, vh * 0.6), fmax * 0.3, 4);
-        const bh = fit.lines.length * fit.size * 1.15;
-        drawLabel(g, txt, fit, { 'text-anchor': 'middle', fill: kind === 'machine' ? '#000' : 'var(--text)', transform: `rotate(${-(p.rot || 0)} ${cx} ${cy})` }, cx, cy - bh / 2);
+    }
+
+    // Beschriftungen liegen über allen Formen und weichen einander aus. Reihenfolge = Vorrang: Möbel/Maschinen, Bereiche, Räume.
+    function drawLabels(view) {
+      const fmax = Math.max(22, span / 40), min = fmax * 0.3, gap = fmax * 0.15;
+      const shown = (kind) => list(kind).filter(o => visible(kind, o));
+      const items = [...shown('furniture').map(o => ['furniture', o]), ...shown('machine').map(o => ['machine', o])];
+      const taken = items.map(([, o]) => worldBox(o.plan)).concat(shown('room').filter(o => o.kind !== 'raum').map(o => worldBox(o.plan)));
+      const areaBoxes = shown('area').map(o => worldBox(o.plan));
+      const group = (kind, o) => svgEl('g', { class: anyHl() && kind !== 'room' && !isHit(kind, o) ? 'invplan-dim' : null, 'pointer-events': 'none' }, svg);
+      const put = (kind, o, s, attrs) => {
+        drawLabel(group(kind, o), s, Object.assign({ fill: 'var(--text)', 'stroke-width': s.size * .22 }, HALO, attrs), s.x, s.y);
+        taken.push({ x: s.x, y: s.y, w: s.w, h: s.h });
+      };
+      // Neben dem Element (rechts, links, unten, oben), wenn innen kein Platz ist
+      const beside = (o, txt, size, order, avoid) => {
+        const b = worldBox(o.plan), { w, h } = labelBox(size, [txt]), my = b.y + (b.h - h) / 2;
+        const at = { r: [b.x + b.w + gap, my], l: [b.x - w - gap, my], u: [b.x, b.y + b.h + gap], o: [b.x, b.y - h - gap] };
+        for (const k of order) {
+          const s = { x: at[k][0], y: at[k][1], w, h, size, lines: [txt] };
+          if (s.x < view.x || s.y < view.y || s.x + w > view.x + view.w || s.y + h > view.y + view.h) continue;
+          if (!avoid.some(q => overlaps(q, s))) return s;
+        }
+        return null;
+      };
+
+      const outside = [];
+      for (const [kind, o] of items) {
+        const p = o.plan, cx = p.x + p.w / 2, cy = p.y + p.h / 2, rot = ((p.rot || 0) % 180 + 180) % 180;
+        const full = labelFor(kind, o), short = kind === 'furniture' ? full.split(' ')[0] : full;
+        const swap = rot === 90, w = swap ? p.h : p.w, h = swap ? p.w : p.h, base = rot % 90 === 0 ? 0 : rot > 90 ? rot - 180 : rot;
+        const fit = (txt, up) => Object.assign(fitText(txt, up ? h : w, up ? w : h, fmax * .5, min, min * .2), { angle: up ? (base > 0 ? base - 90 : base === 0 ? -90 : base + 90) : base });
+        const best = (txt) => {                              // waagrecht; hochkant nur, wenn es sonst nicht oder deutlich kleiner passt
+          const a = fit(txt, false), b = fit(txt, true);
+          return a.ok && !(b.ok && b.size > a.size * 1.5) ? a : b.ok ? b : null;
+        };
+        const draw = (f) => drawLabel(group(kind, o), f, { 'text-anchor': 'middle', fill: kind === 'machine' ? '#000' : 'var(--text)', transform: f.angle ? `rotate(${f.angle} ${cx} ${cy})` : null },
+          cx, cy - f.lines.length * f.size * 1.15 / 2);
+        const f = best(full) || (short !== full ? best(short) : null);
+        if (f) draw(f); else outside.push({ kind, o, full, short, clipped: fit(full, h > w * 1.5), draw });
+      }
+      for (const { kind, o, full, short, clipped, draw } of outside) {
+        const b = worldBox(o.plan), order = b.h >= b.w ? ['r', 'l', 'u', 'o'] : ['u', 'o', 'r', 'l'], s = beside(o, full, min * 1.1, order, taken) || beside(o, short, min * 1.1, order, taken);
+        if (s) put(kind, o, s);
+        else if (clipped.size * 1.15 <= Math.min(b.w, b.h) && clipped.lines[0].length >= 4) draw(clipped);      // sonst bleibt nur der Tooltip
+      }
+      for (const o of shown('area')) {
+        const full = labelFor('area', o), size = fmax * .8, own = worldBox(o.plan);
+        const s = findSpot(o, full, taken, size, min * 1.1, gap)
+          || beside(o, full, min * 1.3, ['u', 'o', 'r', 'l'], taken.concat(areaBoxes.filter(q => !(q.x === own.x && q.y === own.y && q.w === own.w && q.h === own.h))))
+          || (o.code ? findSpot(o, o.code, taken, size, min, gap / 2) : null);
+        if (s) put('area', o, s);
+      }
+      for (const o of shown('room').filter(r => r.kind === 'raum')) {      // Raumname möglichst ausserhalb der Bereiche
+        const s = findSpot(o, o.name, taken.concat(areaBoxes), fmax * .6, min, gap) || findSpot(o, o.name, taken, fmax * .6, min, gap);
+        if (s) put('room', o, s, { 'fill-opacity': .7 });
       }
     }
 
