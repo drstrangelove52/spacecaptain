@@ -191,19 +191,31 @@
       }
     }
 
+    const bgOf = (fid) => { const f = floors().find(x => x.id === fid); return f && f.background && f.bgUrl ? f.background : null; };
+    // Fläche eines Stockwerks: mit Grundriss-Bild dessen sichtbarer Ausschnitt, sonst die Gebäude-Grundfläche
+    function boundsOf(fid) {
+      const b = bgOf(fid);
+      if (!b) return { x0: 0, y0: 0, x1: data.room.width_cm, y1: data.room.height_cm };
+      const c = b.crop || { l: 0, t: 0, r: 0, b: 0 }, a = (b.rot || 0) * Math.PI / 180, bx = b.x + b.w / 2, by = b.y + b.h / 2;
+      const l = b.x + c.l * b.w, r = b.x + b.w * (1 - c.r), t = b.y + c.t * b.h, u = b.y + b.h * (1 - c.b);
+      const q = [[l, t], [r, t], [r, u], [l, u]].map(([px, py]) => [bx + (px - bx) * Math.cos(a) - (py - by) * Math.sin(a), by + (px - bx) * Math.sin(a) + (py - by) * Math.cos(a)]);
+      const xs = q.map(v => v[0]), ys = q.map(v => v[1]);
+      return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+    }
+    // Der Mittelpunkt bleibt auf der Fläche, sonst gehen Elemente «verloren». Lag er vorher (prev) schon ausserhalb, springt nichts zurück.
+    function keepInside(p, fid, prev) {
+      const b = boundsOf(fid), px = prev ? prev.x + prev.w / 2 : Math.ceil(b.x0), py = prev ? prev.y + prev.h / 2 : Math.ceil(b.y0);
+      p.x = clamp(p.x, Math.min(Math.ceil(b.x0), px) - p.w / 2, Math.max(Math.floor(b.x1), px) - p.w / 2);
+      p.y = clamp(p.y, Math.min(Math.ceil(b.y0), py) - p.h / 2, Math.max(Math.floor(b.y1), py) - p.h / 2);
+    }
+
     function render() {
       ensureFloor();
       renderBar();
       const r = data.room, W = r.width_cm, H = r.height_cm;
       // Ansicht: bei einem Grundriss-Bild dessen sichtbarer Ausschnitt, sonst das Gebäude; dazu alles, was darüber hinausragt
-      const fl0 = floors().find(f => f.id === floor) || {}, bgv = fl0.background && fl0.bgUrl ? fl0.background : null;
-      let x0 = 0, y0 = 0, x1 = W, y1 = H;
-      if (bgv) {
-        const c = bgv.crop || { l: 0, t: 0, r: 0, b: 0 }, a = (bgv.rot || 0) * Math.PI / 180, bx = bgv.x + bgv.w / 2, by = bgv.y + bgv.h / 2;
-        const corners = [[bgv.x + c.l * bgv.w, bgv.y + c.t * bgv.h], [bgv.x + bgv.w * (1 - c.r), bgv.y + c.t * bgv.h], [bgv.x + bgv.w * (1 - c.r), bgv.y + bgv.h * (1 - c.b)], [bgv.x + c.l * bgv.w, bgv.y + bgv.h * (1 - c.b)]]
-          .map(([px, py]) => [bx + (px - bx) * Math.cos(a) - (py - by) * Math.sin(a), by + (px - bx) * Math.sin(a) + (py - by) * Math.cos(a)]);
-        x0 = Math.min(...corners.map(q => q[0])); x1 = Math.max(...corners.map(q => q[0])); y0 = Math.min(...corners.map(q => q[1])); y1 = Math.max(...corners.map(q => q[1]));
-      }
+      const hasBg = !!bgOf(floor);
+      let { x0, y0, x1, y1 } = boundsOf(floor);
       for (const kind of KIND_ORDER) for (const o of list(kind)) {
         if (!visible(kind, o)) continue;
         const p = o.plan, a = (p.rot || 0) * Math.PI / 180, cx = p.x + p.w / 2, cy = p.y + p.h / 2;
@@ -220,7 +232,8 @@
       svgEl('path', { d: 'M100 0H0V100', fill: 'none', stroke: 'currentColor', 'stroke-opacity': .12, 'stroke-width': 1 }, pat);
       const st = svgEl('pattern', { id: 'invplan-stairs', width: 24, height: 24, patternUnits: 'userSpaceOnUse' }, defs);
       svgEl('path', { d: 'M0 12H24', stroke: 'currentColor', 'stroke-opacity': .55, 'stroke-width': 3 }, st);
-      svgEl('rect', { x: 0, y: 0, width: W, height: H, fill: 'var(--surface2)', stroke: 'var(--text)', 'stroke-width': 2, 'stroke-opacity': .25, 'stroke-dasharray': '12 8' }, svg);
+      const area = boundsOf(floor);                          // Rahmen und Masse des Gebäudes nur ohne Grundriss-Bild (der Grundriss zeigt es selbst)
+      if (!hasBg) svgEl('rect', { x: 0, y: 0, width: W, height: H, fill: 'var(--surface2)', stroke: 'var(--text)', 'stroke-width': 2, 'stroke-opacity': .25, 'stroke-dasharray': '12 8' }, svg);
       const curFloor = floors().find(f => f.id === floor) || {};
       if (curFloor.background && curFloor.bgUrl) {                 // Grundriss zum Abpausen
         const b = curFloor.background;
@@ -233,10 +246,12 @@
         }
         svgEl('image', { href: curFloor.bgUrl, x: b.x, y: b.y, width: b.w, height: b.h, opacity: b.opacity, preserveAspectRatio: 'none' }, tgt);
       }
-      svgEl('rect', { x: 0, y: 0, width: W, height: H, fill: 'url(#invplan-grid)', style: 'color:var(--text)', 'pointer-events': 'none' }, svg);
-      const fname = (floors().find(f => f.id === floor) || {}).name;
-      const t = svgEl('text', { x: 8, y: H - 10, 'font-size': 18, fill: 'var(--text)', 'fill-opacity': .45 }, svg);
-      t.textContent = `${r.name}${fname ? ' · ' + fname : ''} · ${(W / 100).toLocaleString('de-CH')} × ${(H / 100).toLocaleString('de-CH')} m`;
+      svgEl('rect', { x: area.x0, y: area.y0, width: area.x1 - area.x0, height: area.y1 - area.y0, fill: 'url(#invplan-grid)', style: 'color:var(--text)', 'pointer-events': 'none' }, svg);
+      if (!hasBg) {
+        const fname = (floors().find(f => f.id === floor) || {}).name;
+        const t = svgEl('text', { x: 8, y: H - 10, 'font-size': 18, fill: 'var(--text)', 'fill-opacity': .45 }, svg);
+        t.textContent = `${r.name}${fname ? ' · ' + fname : ''} · ${(W / 100).toLocaleString('de-CH')} × ${(H / 100).toLocaleString('de-CH')} m`;
+      }
 
       // Räume anderer Stockwerke als Schatten (Orientierung), nicht anklickbar
       for (const o of list('room')) {
@@ -475,9 +490,8 @@
           const dx = pt.x - drag.start.x, dy = pt.y - drag.start.y;
           if (!drag.moved && Math.hypot(dx, dy) < 3) return;
           drag.moved = true;
-          const R = data.room;                               // der Mittelpunkt bleibt im Gebäude, sonst gehen Elemente «verloren»
-          o.plan.x = clamp(snap(drag.orig.x + dx), -o.plan.w / 2, R.width_cm - o.plan.w / 2);
-          o.plan.y = clamp(snap(drag.orig.y + dy), -o.plan.h / 2, R.height_cm - o.plan.h / 2);
+          o.plan.x = snap(drag.orig.x + dx); o.plan.y = snap(drag.orig.y + dy);
+          keepInside(o.plan, floor, drag.orig);
           if (drag.origPoints) {                             // Vieleck: alle Ecken um denselben Betrag mitnehmen
             const ddx = o.plan.x - drag.orig.x, ddy = o.plan.y - drag.orig.y;
             o.points = drag.origPoints.map(q => [q[0] + ddx, q[1] + ddy]);
@@ -719,10 +733,10 @@
       place(kind, id, at) {                                  // unplatziertes Element auf das aktuelle Stockwerk setzen
         const o = find(kind, id); if (!o) return;
         const sz = kind === 'furniture' ? (DEFAULT_SIZE.furniture[o.kind] || [100, 50]) : DEFAULT_SIZE[kind];
-        const c = at || { x: data.room.width_cm / 2, y: data.room.height_cm / 2 };
         ensureFloor();
-        o.plan = { x: clamp(snap(c.x - sz[0] / 2), -sz[0] / 2, data.room.width_cm - sz[0] / 2), y: clamp(snap(c.y - sz[1] / 2), -sz[1] / 2, data.room.height_cm - sz[1] / 2),
-          w: sz[0], h: sz[1], rot: 0, floor_id: floor };
+        const b = boundsOf(floor), c = at || { x: (b.x0 + b.x1) / 2, y: (b.y0 + b.y1) / 2 };
+        o.plan = { x: snap(c.x - sz[0] / 2), y: snap(c.y - sz[1] / 2), w: sz[0], h: sz[1], rot: 0, floor_id: floor };
+        keepInside(o.plan, floor);
         emit(kind, o, { plan: null, points: null }); setSelection({ kind, id });
       },
       update(kind, id, patch) {
@@ -732,9 +746,7 @@
         if (o.points && before.w && before.h && ['x', 'y', 'w', 'h'].some(k => k in patch)) {
           o.points = o.points.map(q => [o.plan.x + (q[0] - before.x) / before.w * o.plan.w, o.plan.y + (q[1] - before.y) / before.h * o.plan.h]);
         }
-        const R = data.room;
-        o.plan.x = clamp(o.plan.x, -o.plan.w / 2, R.width_cm - o.plan.w / 2);
-        o.plan.y = clamp(o.plan.y, -o.plan.h / 2, R.height_cm - o.plan.h / 2);
+        keepInside(o.plan, floorOf(kind, o), before);
         if (kind !== 'room' && patch.floor_id != null && patch.floor_id !== floor) sel = null;      // auf anderes Stockwerk verschoben
         render(); emit(kind, o, snapBefore);
         if (opts.onSelect) opts.onSelect(selInfo());

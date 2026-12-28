@@ -207,7 +207,7 @@
       <details class="inv-hint">
         <summary>So funktioniert der Plan</summary>
         Der <b>Bauplan</b> zeigt das Gebäude von oben, Masse in <b>cm</b>: Stockwerke (oben wählbar), Räume und Treppen, darin Bereiche (gestrichelt), Möbel und Maschinen. Die Suche markiert, wo etwas steht.
-        <span id="inv-plan-help-edit">Räume zeichnest du mit «✏️ Raum zeichnen» (Ecken anklicken) über ein hochgeladenes Grundriss-Bild. Bereiche, Möbel und Maschinen ziehst du aus der Liste «Noch nicht auf dem Plan» auf die Fläche,
+        <span id="inv-plan-help-edit">Am einfachsten lädst du rechts unter «Grundriss» ein Bild deines Plans hoch und setzt den Massstab; Räume, Türen und Treppen musst du dann nicht zeichnen. Bereiche, Möbel und Maschinen ziehst du aus der Liste «Noch nicht auf dem Plan» auf die Fläche,
         verschiebst sie mit der Maus und änderst die Grösse an den Ecken und Kanten. Drehen und genaue Masse stehen rechts bei der Auswahl. Der Plan ist unabhängig von den Codes: nach einem Umzug zeichnest du nur neu.</span>
       </details>
       <div class="inv-toolbar">
@@ -219,12 +219,15 @@
         <span class="inv-dim inv-small" id="inv-plan-count"></span>
       </div>
       <div class="inv-plan-tools" id="inv-plan-tools">
+        <button class="btn btn-ghost btn-sm" id="inv-plan-draw-toggle" onclick="Inv.planDrawToggle()" title="Der Grundriss zeigt Räume, Türen und Treppen schon. Nachzeichnen lohnt sich nur für Räume, die im Bild nicht angeschrieben sind."></button>
+        <span id="inv-plan-draw" style="display:contents">
         <span class="inv-dim inv-small">Zeichnen:</span>
         <button class="btn btn-primary btn-sm" onclick="Inv.roomDraw()" title="Ecken nacheinander anklicken; Doppelklick oder Klick auf die erste Ecke schliesst den Raum">✏️ Raum zeichnen</button>
         <button class="btn btn-ghost btn-sm" onclick="Inv.roomAdd('raum')" title="Rechteckiger Raum, danach in der Grösse ändern">▭ Rechteck</button>
         <button class="btn btn-ghost btn-sm" onclick="Inv.roomAdd('tuer')">🚪 Tür</button>
         <button class="btn btn-ghost btn-sm" onclick="Inv.roomAdd('durchgang')">⬚ Durchgang</button>
         <button class="btn btn-ghost btn-sm" onclick="Inv.roomAdd('treppe')">🪜 Treppe</button>
+        </span>
         <span class="inv-sp"></span>
         <button class="btn btn-ghost btn-sm" id="inv-plan-undo" onclick="Inv.planUndo()" disabled title="Nichts zum Rückgängigmachen">↶ Rückgängig</button>
       </div>
@@ -1334,6 +1337,12 @@
   const floorOpts = (sel, skip) => planData.floors.filter(f => f.id !== skip).map(f => `<option value="${f.id}" ${f.id === sel ? 'selected' : ''}>${esc(f.name)}</option>`).join('');
   const planOpen = new Set(['tray']);                    // geöffnete Abschnitte der rechten Spalte (bleiben beim Neuzeichnen offen)
   function planToggle(id, open) { open ? planOpen.add(id) : planOpen.delete(id); }
+  function planDrawToggle() {
+    const open = !planOpen.has('draw');
+    planToggle('draw', open);
+    if (!open && planCtl && planCtl.mode() === 'draw') planCtl.cancelMode();
+    renderPlanSide();
+  }
   const acc = (id, title, body) => `<details class="inv-plan-acc" ${planOpen.has(id) ? 'open' : ''} ontoggle="Inv.planToggle('${id}', this.open)"><summary>${title}</summary><div class="inv-plan-acc-body">${body}</div></details>`;
   function planHint(mode, n) {
     const t = {
@@ -1386,6 +1395,12 @@
     const r = d.room, sel = planCtl && planCtl.selected(), cur = planCtl ? planCtl.floorId() : d.floors[0].id;
     const curFl = d.floors.find(f => f.id === cur) || d.floors[0], curName = curFl.name, bgf = curFl.background, mode = planCtl ? planCtl.mode() : null;
 
+    // Mit Grundriss-Bild sind Räume, Türen und Treppen schon zu sehen: Zeichenwerkzeuge und Gebäudemasse nur auf Wunsch
+    const traced = !!(bgf && curFl.bgUrl), drawing = !traced || planOpen.has('draw');
+    $('plan-draw').style.display = drawing ? 'contents' : 'none';
+    $('plan-draw-toggle').style.display = traced ? '' : 'none';
+    $('plan-draw-toggle').textContent = (drawing ? '▾' : '▸') + ' Räume nachzeichnen (optional)';
+
     // 1) Auswahl (immer oben, nur wenn etwas gewählt ist)
     let html = sel && sel.item && sel.item.plan ? selectionHtml(sel, d)
       : '<div class="inv-dim inv-small" style="padding:2px 4px">Ein Element im Plan anklicken, um es zu bearbeiten.</div>';
@@ -1401,8 +1416,8 @@
       + tray('Bereiche', 'area', hasA) + tray('Möbel', 'furniture', hasFurn) + tray('Maschinen', 'machine', hasM));
 
     // 3) Grundriss-Bild
-    html += acc('bg', `GRUNDRISS ZUM ABPAUSEN · ${esc(curName)}`, `
-      <div class="inv-dim inv-small" style="margin-bottom:8px">JPG oder PNG deines Plans als Vorlage. Du stellst den Massstab ein und zeichnest die Räume darüber; das Bild sehen auch die Gäste im Plan (mit dem gewählten Ausschnitt, also ohne Bemassung am Rand).</div>
+    html += acc('bg', `GRUNDRISS · ${esc(curName)}`, `
+      <div class="inv-dim inv-small" style="margin-bottom:8px">JPG oder PNG deines Plans. Du stellst den Massstab ein und platzierst Bereiche, Möbel und Maschinen direkt darauf; das Bild sehen auch die Gäste im Plan (mit dem gewählten Ausschnitt, also ohne Bemassung am Rand).</div>
       <input type="file" id="inv-bg-file" accept="image/jpeg,image/png" style="display:none" onchange="Inv.bgUpload(this)">
       <div class="inv-row" style="gap:6px;flex-wrap:wrap">
         <button class="btn btn-ghost btn-sm" onclick="document.getElementById('inv-bg-file').click()">${bgf ? 'Bild ersetzen' : 'Grundriss hochladen'}</button>
@@ -1425,8 +1440,8 @@
       <div class="inv-row" style="gap:6px"><input class="form-input form-input-sm" id="inv-floor-new" placeholder="z.B. OG" maxlength="50" style="flex:1">
         <button class="btn btn-ghost btn-sm" onclick="Inv.floorAdd()">+ Stockwerk</button></div>`);
 
-    // 5) Gebäude
-    html += acc('bldg', 'GEBÄUDE (GRUNDFLÄCHE, WANDDICKE)', `
+    // 5) Gebäude (mit Grundriss-Bild nur beim Nachzeichnen)
+    if (drawing) html += acc('bldg', 'GEBÄUDE (GRUNDFLÄCHE, WANDDICKE)', `
       <div class="form-group" style="margin-bottom:8px"><input class="form-input" id="inv-room-name" value="${esc(r.name)}" maxlength="100"></div>
       <div class="inv-plan-grid">
         <div><label class="form-label">Breite (m)</label><input class="form-input" id="inv-room-w" type="number" min="1" step="0.5" value="${r.width_cm / 100}"></div>
@@ -1459,7 +1474,7 @@
     try {
       const r = await fetch('/api/inventory/plan/floors/' + planCtl.floorId() + '/background', { method: 'PUT', headers: { Authorization: 'Bearer ' + token }, body: fd });
       if (!r.ok) { const e = await r.json().catch(() => ({})); throw new Error(r.status === 413 ? 'Datei zu gross (höchstens 10 MB)' : (e.detail || r.statusText)); }
-      showToast('Grundriss gespeichert. Jetzt den Massstab setzen (📏), dann das Bild verschieben.', 'success');
+      showToast('Grundriss gespeichert. Jetzt den Massstab setzen (📏), dann Bereiche und Möbel platzieren.', 'success');
       undoClear(); await loadPlan();
     } catch (e) { showToast('Hochladen fehlgeschlagen: ' + e.message, 'error'); }
   }
@@ -1673,7 +1688,7 @@
     toggleLabel, setLabelCopies, toggleLevelsOf, selectBy, labelFor,
     debouncedLoadMachines, loadMachines, setMachinePlace, openMachines, formPlaceChanged, saveFormPlacement,
     planSearch, planZoom, planDrag, planDrop, planAdd, planField, planRotate, planRemove, saveRoom, loadPlan,
-    planUndo, bgCrop, bgCropReset, planToggle, planReset, bgUpload, roomWall, bgRotate, bgRotate90, bgMove, bgOpacity, bgWidth, bgScale, bgRemove, roomDraw, roomShape, doorFlip, floorAdd, floorRename, floorDelete, roomAdd, roomRename, roomLink, planMoveFloor,
+    planUndo, bgCrop, bgCropReset, planToggle, planDrawToggle, planReset, bgUpload, roomWall, bgRotate, bgRotate90, bgMove, bgOpacity, bgWidth, bgScale, bgRemove, roomDraw, roomShape, doorFlip, floorAdd, floorRename, floorDelete, roomAdd, roomRename, roomLink, planMoveFloor,
     setLabelMode, debouncedToolLoad, toggleTool, setCopies, toolSelectAll, toolSelectNone, toolCopiesQty,
   };
 
