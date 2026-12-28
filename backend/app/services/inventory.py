@@ -14,7 +14,7 @@ from fastapi import HTTPException
 from sqlalchemy import select, func, or_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import MachineLocation, Machine, MachineCategory
+from app.models import MachineLocation, Machine, MachineCategory, Battery
 from app.services.system_settings import get_system_settings
 from app.models_inventory import InvFurniture, InvLevel, InvPosition, InvItem, InvPlacement, FurnitureKind
 
@@ -467,16 +467,44 @@ async def resolve_position(db: AsyncSession, text: str) -> InvPosition:
     raise HTTPException(404, f"{area_code}-M{s:02d}-E{e:02d}-P{p:02d} gibt es nicht")
 
 
-async def position_info(db: AsyncSession, position_id: int) -> Optional[dict]:
-    """Code und Klartext-Pfad zu einer Position."""
-    row = (await db.execute(
+async def positions_info(db: AsyncSession, position_ids) -> dict[int, dict]:
+    """Code und Klartext-Pfad zu mehreren Positionen (unbekannte IDs fehlen im Ergebnis)."""
+    ids = {i for i in position_ids if i is not None}
+    if not ids:
+        return {}
+    rows = (await db.execute(
         select(MachineLocation, InvFurniture, InvLevel, InvPosition)
         .join(InvFurniture, InvFurniture.area_id == MachineLocation.id)
         .join(InvLevel, InvLevel.furniture_id == InvFurniture.id)
         .join(InvPosition, InvPosition.level_id == InvLevel.id)
-        .where(InvPosition.id == position_id)
-    )).first()
-    return describe(*row) if row else None
+        .where(InvPosition.id.in_(ids))
+    )).all()
+    return {row[3].id: describe(*row) for row in rows}
+
+
+async def position_info(db: AsyncSession, position_id: int) -> Optional[dict]:
+    """Code und Klartext-Pfad zu einer Position."""
+    return (await positions_info(db, [position_id])).get(position_id)
+
+
+async def contents_text(db: AsyncSession, *, position_id: Optional[int] = None, level_id: Optional[int] = None,
+                        furniture_id: Optional[int] = None, area_id: Optional[int] = None) -> Optional[str]:
+    """Was an einem Platz (bzw. in Ebene, Möbel, Bereich) noch liegt, z.B. «3 Werkzeuge und 2 Akkus»; None = leer.
+    Grundlage des Löschschutzes."""
+    parts = []
+    for model, word in ((InvItem, "Werkzeuge"), (Battery, "Akkus")):
+        q = (select(func.count(model.id))
+             .join(InvPosition, InvPosition.id == model.position_id)
+             .join(InvLevel, InvLevel.id == InvPosition.level_id)
+             .join(InvFurniture, InvFurniture.id == InvLevel.furniture_id))
+        for col, val in ((InvPosition.id, position_id), (InvLevel.id, level_id),
+                         (InvFurniture.id, furniture_id), (InvFurniture.area_id, area_id)):
+            if val is not None:
+                q = q.where(col == val)
+        n = await db.scalar(q) or 0
+        if n:
+            parts.append(f"{n} {word}")
+    return " und ".join(parts) or None
 
 
 KIND_LABEL = {"schrank": "Schrank", "regal": "Regal", "wand": "Werkzeugwand", "tisch": "Tisch"}
@@ -520,14 +548,9 @@ async def remove_empty_area_structure(db: AsyncSession, area: MachineLocation) -
         InvFurniture.area_id == area.id, InvFurniture.number > 0))
     if real:
         raise HTTPException(409, f"Der Bereich enthält noch {real} Möbel — zuerst im Inventar entfernen")
-    items = await db.scalar(
-        select(func.count(InvItem.id))
-        .join(InvPosition, InvPosition.id == InvItem.position_id)
-        .join(InvLevel, InvLevel.id == InvPosition.level_id)
-        .join(InvFurniture, InvFurniture.id == InvLevel.furniture_id)
-        .where(InvFurniture.area_id == area.id))
-    if items:
-        raise HTTPException(409, f"Dem Bereich sind noch {items} Werkzeuge zugeordnet")
+    held = await contents_text(db, area_id=area.id)
+    if held:
+        raise HTTPException(409, f"Dem Bereich sind noch {held} zugeordnet")
     zero = (await db.execute(select(InvFurniture).where(
         InvFurniture.area_id == area.id, InvFurniture.number == 0))).scalars().all()
     for f in zero:

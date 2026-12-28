@@ -84,7 +84,7 @@ async def search(q: str = Query("", max_length=100), db: AsyncSession = Depends(
                 out.append({"type": "tool", **_guest_item(r)})
         elif r["type"] == "furniture":
             out.append({"type": "furniture", "name": r["name"], "code": r["code"], "path": r["path"], "color": r["color"]})
-        else:
+        elif r["type"] == "machine":                   # Akkus sind Sache der Lab Manager und erscheinen hier nicht
             out.append({"type": "machine", "id": r["id"], "name": r["name"], "path": r["path"], "color": r["color"],
                         "code": (r.get("stands_on") or {}).get("code")})
     return out

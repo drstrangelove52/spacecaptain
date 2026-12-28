@@ -321,7 +321,7 @@
     <div class="nav-section">AUSSTATTUNG</div>
     <div class="nav-item" data-page="machines" onclick="navigate(this)"><span class="nav-icon">🏭</span> Maschinen <span class="nav-badge" id="badge-machines">0</span></div>
     <div class="nav-item" data-page="plugs" onclick="navigate(this)"><span class="nav-icon">🔌</span> Plug-Pool <span class="nav-badge" id="badge-plugs">0</span></div>
-    <div class="nav-item" data-page="batteries" onclick="navigate(this)"><span class="nav-icon">🔋</span> Akkus <span class="nav-badge" id="badge-batteries">0</span></div>
+    <div class="nav-item" id="nav-batteries" data-page="batteries" onclick="navigate(this)"><span class="nav-icon">🔋</span> Akkus <span class="nav-badge" id="badge-batteries">0</span></div>
     <div class="nav-item" id="nav-inventory" data-page="inventory" data-module="inventory" onclick="navigate(this)" style="display:none"><span class="nav-icon">🗄️</span> Inventar</div>
     <div class="nav-item" data-page="automations" onclick="navigate(this)"><span class="nav-icon">⚡</span> Automationen <span class="nav-badge" id="badge-automations">0</span></div>
     <div class="nav-item" data-page="maintenance" onclick="navigate(this)"><span class="nav-icon">🔧</span> Maschinenpflege <span class="nav-badge nav-badge-danger" id="badge-maintenance" style="display:none">!</span></div>
@@ -505,6 +505,8 @@
 
     <!-- AKKUS -->
     <div class="page" id="page-batteries">
+      <!-- bei aktivem Inventar zieht dieses Panel in den Reiter «Akkus» um (Inv.showTab) -->
+      <div id="battery-panel">
       <div style="display:flex;gap:10px;margin-bottom:16px;flex-wrap:wrap;align-items:center">
         <div class="search-wrap" style="flex:1;min-width:200px"><span class="search-icon">🔍</span><input class="search-input" id="battery-search" placeholder="Hersteller, Modell…" oninput="filterBatteries()"></div>
         <select class="filter-input" id="battery-filter-status" onchange="filterBatteries()" style="width:150px">
@@ -514,9 +516,11 @@
           <option value="ausgemustert">Ausgemustert</option>
         </select>
         <button class="btn btn-ghost btn-sm" onclick="document.getElementById('battery-search').value='';document.getElementById('battery-filter-status').value='';filterBatteries()">✕ Reset</button>
+        <button class="btn btn-primary" id="battery-add-btn" style="display:none" onclick="showAddBattery()">+ Akku</button>
       </div>
       <div style="font-family:var(--mono);font-size:15px;color:var(--text-dim);margin-bottom:10px" id="battery-filter-count"></div>
-      <div id="battery-list"><div class="loading"><div class="spinner"></div>Laden…</div></div>
+      <div id="battery-list" style="overflow-x:auto"><div class="loading"><div class="spinner"></div>Laden…</div></div>
+      </div>
     </div>
 
     <!-- PERMISSIONS — neue Ansicht -->
@@ -1850,7 +1854,7 @@ sudo ./install-service.sh</pre>
                     <tr><td style="padding:6px 8px">Erfasst unter</td><td style="padding:6px 8px">Sidebar → Maschinen</td><td style="padding:6px 8px">Inventar → Werkzeug</td></tr>
                   </tbody>
                 </table>
-                <strong>Versichern ist ein eigenes Thema:</strong> Kaufdatum, Neuwert, Seriennummer und Eigentümer kannst du bei beiden erfassen. Beim Werkzeug sind sie optional («Buchhaltung / Versicherung» im Formular), z.B. für einen versicherten Akkuschrauber. Der Neuwert gilt <strong>je Stück</strong>; führe solche Geräte einzeln, nicht als Sammelmenge. Die «📋 Inventarliste» unter Maschinen lässt dich im Dialog wählen: <strong>Maschinen</strong> und/oder <strong>Werkzeug</strong>, bei Werkzeug «nur mit erfasstem Neuwert» (Versicherung) oder «alle» (Bestandsliste). So druckst du beide Listen getrennt oder zusammen.
+                <strong>Versichern ist ein eigenes Thema:</strong> Kaufdatum, Neuwert, Seriennummer und Eigentümer kannst du bei beiden erfassen. Beim Werkzeug sind sie optional («Buchhaltung / Versicherung» im Formular), z.B. für einen versicherten Akkuschrauber. Der Neuwert gilt <strong>je Stück</strong>; führe solche Geräte einzeln, nicht als Sammelmenge. Die «📋 Inventarliste» unter Maschinen lässt dich im Dialog wählen: <strong>Maschinen</strong>, <strong>Werkzeug</strong> und/oder <strong>Akkus</strong>, bei Werkzeug «nur mit erfasstem Neuwert» (Versicherung) oder «alle» (Bestandsliste). So druckst du die Listen getrennt oder zusammen.
                 <div class="help-tip"><strong>Faustregel für Handgeräte</strong> (Akkuschrauber, Stichsäge, Lötstation): ohne Einweisung und mit festem Schrankplatz ist es Werkzeug; braucht es Einweisung, Plug oder Wartungsintervall, ist es eine Maschine.</div>
               </div>
             </div>
@@ -1874,8 +1878,14 @@ sudo ./install-service.sh</pre>
                 <ol>
                   <li><strong>Bereiche</strong> pflegst du wie bisher über Maschinen → «⚙ Bereiche» (oder Inventar → Struktur). Jeder Bereich braucht ein <strong>Kürzel</strong> aus 3 Zeichen; das System schlägt eines vor. Ändert sich das Kürzel, ändern sich alle Codes darunter, die Etiketten gelten dann als «veraltet». Bei jeder Änderung eines bestehenden Kürzels fragt das System vorher nach und zeigt, was betroffen ist und welche Möbel als gedruckt markiert sind; dasselbe gilt, wenn du ein Möbel in einen anderen Bereich verschiebst.</li>
                   <li>Inventar → <strong>Struktur</strong> → «+ Möbel»: Art, Name und Anzahl Ebenen/Plätze angeben. Ebenen und Plätze lassen sich später ergänzen.</li>
-                  <li>Löschen geht nur, wenn nichts mehr daran hängt (Werkzeug, Maschinen).</li>
+                  <li>Löschen geht nur, wenn nichts mehr daran hängt (Werkzeug, Akkus, Maschinen).</li>
                 </ol>
+              </div>
+            </div>
+            <div class="help-article">
+              <div class="help-article-title">Akkus</div>
+              <div class="help-article-body">
+                Inventar → <strong>Akkus</strong>: Jeder Akku wird einzeln geführt (Name/Nummer, Seriennummer, Status) und kann einen <strong>Platz</strong> haben, z.B. die Ladestation. Die Suche unter «Werkzeug» und im Plan findet Akkus ebenfalls; Gäste sehen sie nicht. Anlegen, bearbeiten und löschen können Power-Manager und Admins. In der «📋 Inventarliste» lassen sich Akkus dazuwählen.
               </div>
             </div>
             <div class="help-article">
@@ -4234,7 +4244,7 @@ function filterBatteries(){
   const statusF=document.getElementById('battery-filter-status')?.value||'';
 
   let filtered=cache.batteries.filter(b=>{
-    if(q && ![b.name,b.manufacturer,b.model,b.serial_number].some(v=>(v||'').toLowerCase().includes(q))) return false;
+    if(q && ![b.name,b.manufacturer,b.model,b.serial_number,...(_inventoryOn&&b.position?[b.position.code,b.position.path]:[])].some(v=>(v||'').toLowerCase().includes(q))) return false;
     if(statusF && b.status!==statusF) return false;
     return true;
   });
@@ -4246,9 +4256,8 @@ function filterBatteries(){
   const {col,dir}=_batterySort;
   if(col){
     sorted.sort((a,b)=>{
-      const av=(a[col]??'').toString().toLowerCase();
-      const bv=(b[col]??'').toString().toLowerCase();
-      return av.localeCompare(bv,'de')*dir;
+      const val=x=>(col==='position'?x.position?.code:x[col])??'';
+      return val(a).toString().toLowerCase().localeCompare(val(b).toString().toLowerCase(),'de',{numeric:true})*dir;
     });
   } else {
     sorted.sort((a,b)=>(a.manufacturer||'').localeCompare(b.manufacturer||'','de'));
@@ -4263,7 +4272,7 @@ function renderBatteriesFiltered(batteries){
     el.innerHTML=`<div class="empty-state" style="padding:40px;text-align:center;color:var(--text-dim)">
       <div style="font-size:32px;margin-bottom:12px">🔋</div>
       <div style="margin-bottom:16px">Noch keine Akkus erfasst.</div>
-      <button class="btn btn-primary" onclick="showAddBattery()">+ Akku hinzufügen</button>
+      ${_isPowerPlus()?'<button class="btn btn-primary" onclick="showAddBattery()">+ Akku hinzufügen</button>':''}
     </div>`;
     return;
   }
@@ -4273,11 +4282,12 @@ function renderBatteriesFiltered(batteries){
   }
   el.innerHTML=`<table class="data-table" style="width:100%">
     <thead><tr>
-      ${_batteryTh('Name/Nr.','name')}${_batteryTh('Hersteller','manufacturer')}${_batteryTh('Modell','model')}${_batteryTh('Seriennummer','serial_number')}${_batteryTh('Kaufdatum','purchase_date')}${_batteryTh('Neuwert','value_new')}${_batteryTh('Status','status')}<th></th>
+      ${_batteryTh('Name/Nr.','name')}${_inventoryOn?_batteryTh('Platz','position'):''}${_batteryTh('Hersteller','manufacturer')}${_batteryTh('Modell','model')}${_batteryTh('Seriennummer','serial_number')}${_batteryTh('Kaufdatum','purchase_date')}${_batteryTh('Neuwert','value_new')}${_batteryTh('Status','status')}<th></th>
     </tr></thead>
     <tbody>
     ${batteries.map(b=>`<tr>
       <td>${escHtml(b.name||'—')}</td>
+      ${_inventoryOn?`<td>${b.position?`<span style="font-family:var(--mono);white-space:nowrap" title="${escHtml(b.position.path)}">${escHtml(b.position.code)}</span><div style="font-size:14px;color:var(--text-dim);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${escHtml(b.position.path)}</div>`:'<span style="color:var(--text-dim)">—</span>'}</td>`:''}
       <td>${escHtml(b.manufacturer||'—')}</td>
       <td>${escHtml(b.model||'—')}</td>
       <td>${escHtml(b.serial_number||'—')}</td>
@@ -4296,6 +4306,7 @@ function renderBatteriesFiltered(batteries){
 function renderBatteriesPage(){
   const _bb=document.getElementById('badge-batteries');
   if(_bb){_bb.textContent=cache.batteries.length;_bb.style.display='';}
+  document.getElementById('battery-add-btn').style.display=_inventoryOn&&_isPowerPlus()?'':'none';   // ohne Inventar steht der Knopf in der Topbar
   filterBatteries();
 }
 
@@ -4311,6 +4322,7 @@ function showAddBattery(){
   document.getElementById('battery-price').value='';
   document.getElementById('battery-status').value='aktiv';
   document.getElementById('battery-comment').value='';
+  _mountBatteryPlace(null);
   document.getElementById('battery-modal').style.display='flex';
   setTimeout(()=>document.getElementById('battery-name').focus(),50);
 }
@@ -4328,7 +4340,25 @@ function showEditBattery(id){
   document.getElementById('battery-price').value=b.value_new??'';
   document.getElementById('battery-status').value=b.status;
   document.getElementById('battery-comment').value=b.comment||'';
+  _mountBatteryPlace(b.position);
   document.getElementById('battery-modal').style.display='flex';
+}
+
+// Platzwahl im Akku-Formular (nur bei aktivem Inventar). Solange sie nicht bereit ist, bleibt der Platz beim Speichern unverändert.
+let _batteryPlaceReady=false,_batteryPlaceSeq=0;
+async function _mountBatteryPlace(position){
+  const seq=++_batteryPlaceSeq, group=document.getElementById('battery-place-group'), el=document.getElementById('battery-place');
+  _batteryPlaceReady=false;
+  group.style.display=_inventoryOn?'':'none';
+  if(!_inventoryOn) return;
+  el.textContent='Laden…';
+  try{
+    await LabModules.load('inventory');
+    const ok=await Inv.mountBatteryPlace(el,position,()=>seq===_batteryPlaceSeq);
+    if(seq!==_batteryPlaceSeq) return;
+    _batteryPlaceReady=ok;
+    if(!ok) el.textContent='Platz konnte nicht geladen werden (bleibt unverändert).';
+  }catch(e){ console.error(e); if(seq===_batteryPlaceSeq) el.textContent='Platz konnte nicht geladen werden (bleibt unverändert).'; }
 }
 
 function closeBatteryModal(e){
@@ -4349,18 +4379,20 @@ async function saveBattery(){
     status:document.getElementById('battery-status').value,
     comment:document.getElementById('battery-comment').value.trim()||null,
   };
+  if(_inventoryOn&&_batteryPlaceReady) payload.position_id=Inv.batteryPlaceId();
   const res=id?await PATCH(`/batteries/${id}`,payload):await POST('/batteries',payload);
   if(!res) return;
   document.getElementById('battery-modal').style.display='none';
   await loadBatteries();
   renderBatteriesPage();
+  if(_inventoryOn&&window.Inv) Inv.loadTree();                 // Zähler in «Struktur»
   showToast(id?'Akku aktualisiert':'Akku hinzugefügt','success');
 }
 
 async function deleteBattery(id){
   if(!confirm('Akku wirklich löschen?'))return;
   const res=await DELETE(`/batteries/${id}`);
-  if(res){await loadBatteries();renderBatteriesPage();showToast('Akku gelöscht','warn');}
+  if(res){await loadBatteries();renderBatteriesPage();if(_inventoryOn&&window.Inv)Inv.loadTree();showToast('Akku gelöscht','warn');}
 }
 
 let _machineView=localStorage.getItem('machineView')||'grid';
@@ -4407,7 +4439,8 @@ function showInventoryExportModal(){
       <select class="form-input" id="invx-scope" style="margin-left:26px;width:calc(100% - 26px)">
         <option value="valued">nur Werkzeug mit erfasstem Neuwert (Versicherung)</option>
         <option value="all">alle Werkzeuge (Bestandsliste, auch ohne Neuwert)</option>
-      </select></div>`:''}
+      </select>
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer;font-size:16px;margin-top:8px"><input type="checkbox" id="invx-batteries" checked style="width:auto"> Akkus (${cache.batteries.filter(b=>b.status!=='ausgemustert').length}, ohne ausgemusterte)</label></div>`:''}
     <div style="display:flex;gap:12px">
       <button class="btn btn-primary" style="flex:1" onclick="exportInventoryCsv()">📊 Als CSV</button>
       <button class="btn btn-primary" style="flex:1" onclick="exportInventoryPdf()">🖨️ Als PDF drucken</button>
@@ -4416,7 +4449,7 @@ function showInventoryExportModal(){
   document.getElementById('modal-footer').innerHTML='<button class="btn btn-ghost" onclick="closeModal()">Schließen</button>';
 }
 
-// Zeilen der Inventarliste nach Auswahl im Dialog: Maschinen und/oder Werkzeug (nur mit Neuwert oder alle).
+// Zeilen der Inventarliste nach Auswahl im Dialog: Maschinen, Werkzeug (nur mit Neuwert oder alle) und Akkus.
 // Wert eines Werkzeugs = Neuwert je Stück × Menge; ohne Neuwert bleibt er leer.
 async function _inventoryRows(){
   const el=id=>document.getElementById(id);
@@ -4437,6 +4470,11 @@ async function _inventoryRows(){
           location:t.position?t.position.path:'',purchase_date:t.purchase_date,value_new:t.value_new!=null?t.value_new*Math.max(t.quantity,1):null,owner_name:owner?owner.name:''});
       });
     }
+  }
+  if(_inventoryOn&&el('invx-batteries')&&el('invx-batteries').checked){
+    cache.batteries.filter(b=>b.status!=='ausgemustert').forEach(b=>rows.push({
+      name:b.name||[b.manufacturer,b.model].filter(Boolean).join(' ')||`Akku Nr. ${b.id}`,category:'Akku',manufacturer:b.manufacturer,model:b.model,
+      serial_number:b.serial_number,location:b.position?b.position.path:'',purchase_date:b.purchase_date,value_new:b.value_new,owner_name:''}));
   }
   return rows;
 }
@@ -6644,6 +6682,9 @@ let _inventoryOn = false, _hashHandled = false;
 function _locWord(plural){ return _inventoryOn ? (plural ? 'Bereiche' : 'Bereich') : (plural ? 'Standorte' : 'Standort'); }
 function _applyInventoryNav(on){
   _inventoryOn = !!on; const el=document.getElementById('nav-inventory'); if(el) el.style.display = on ? '' : 'none';
+  // Akkus: bei aktivem Inventar ein Reiter dort, sonst eigene Seite
+  const nb=document.getElementById('nav-batteries'); if(nb) nb.style.display = on ? 'none' : '';
+  if(!on){ const bp=document.getElementById('battery-panel'); if(bp) document.getElementById('page-batteries').appendChild(bp); }
   // Bei aktivem Inventar ersetzt der Bereich die Kategorie: Filter ausblenden
   const cf=document.getElementById('machine-filter-cat'); if(cf){ cf.style.display = on ? 'none' : ''; if(on) cf.value=''; }
   try { _refreshLocFilter(); if (typeof renderMachines === 'function' && document.getElementById('page-machines')?.classList.contains('active')) { renderMachines(); document.getElementById('topbar-actions').innerHTML = pageActions.machines(); } } catch(e) {}
@@ -8647,6 +8688,10 @@ function togglePlugToken(id) {
           <option value="defekt">Defekt</option>
           <option value="ausgemustert">Ausgemustert</option>
         </select>
+      </div>
+      <div class="form-group" id="battery-place-group" style="display:none">
+        <label class="form-label">Platz (optional, z.B. die Ladestation)</label>
+        <div id="battery-place"></div>
       </div>
       <div class="form-group">
         <label class="form-label">Bemerkung</label>

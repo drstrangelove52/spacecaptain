@@ -10,6 +10,7 @@ from app.models import (Machine, Guest, ActivityLog, MaintenanceInterval,
                          Permission, NtfyTopic, Plug, Announcement, MachineSession,
                          AutomationRule, RuleCondition, MachineCategory, MachineLocation,
                          MachineOwner, SessionEndedBy, Battery)
+from app.services.inventory import positions_info
 from app.services.system_settings import get_system_settings
 from app.config import APP_TIMEZONE
 
@@ -1148,6 +1149,7 @@ async def mcp_list_owners(db: AsyncSession = Depends(get_db), _=Depends(require_
 async def mcp_list_batteries(db: AsyncSession = Depends(get_db), _=Depends(require_mcp)):
     """Alle erfassten Akkus."""
     batteries = (await db.execute(select(Battery).order_by(Battery.created_at.desc()))).scalars().all()
+    places = await positions_info(db, [b.position_id for b in batteries])
     return [{
         "id": b.id,
         "name": b.name,
@@ -1158,6 +1160,8 @@ async def mcp_list_batteries(db: AsyncSession = Depends(get_db), _=Depends(requi
         "value_new": b.value_new,
         "status": b.status,
         "comment": b.comment,
+        "place_code": places.get(b.position_id, {}).get("code"),
+        "place": places.get(b.position_id, {}).get("path"),
     } for b in batteries]
 
 

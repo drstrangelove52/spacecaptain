@@ -187,7 +187,7 @@ async def list_owners() -> list:
 
 @mcp.tool()
 async def list_batteries() -> list:
-    """Alle erfassten Akkus (Name/Nummer, Hersteller, Modell, Seriennummer, Kaufdatum, Neuwert, Status, Bemerkung)."""
+    """Alle erfassten Akkus (Name/Nummer, Hersteller, Modell, Seriennummer, Kaufdatum, Neuwert, Status, Bemerkung, Platz im Inventar)."""
     return await _get("/batteries")
 
 

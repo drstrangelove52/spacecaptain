@@ -449,7 +449,14 @@ class Battery(Base):
     value_new:     Mapped[Optional[float]]     = mapped_column(Float, default=None)
     status:        Mapped[BatteryStatus]       = mapped_column(Enum(BatteryStatus), default=BatteryStatus.aktiv)
     comment:       Mapped[Optional[str]]       = mapped_column(Text)
+    # Platz im Inventar (inv_positions.id), bewusst ohne DB-Fremdschluessel; belegte Plaetze sind gegen Loeschen geschuetzt
+    position_id:   Mapped[Optional[int]]       = mapped_column(Integer, default=None)
     created_at:    Mapped[datetime]            = mapped_column(DateTime, default=datetime.utcnow)
+
+    @property
+    def label(self) -> str:
+        """Anzeigename: Name/Nummer, sonst Hersteller und Modell."""
+        return self.name or " ".join(x for x in (self.manufacturer, self.model) if x) or f"Nr. {self.id}"
 
 
 class Plug(Base):

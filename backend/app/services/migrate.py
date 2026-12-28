@@ -658,6 +658,9 @@ async def run_migrations(engine: AsyncEngine) -> None:
             "login_blocked", "guest_login_token_created", "guest_login_token_revoked", "login_unlocked",
         ])
 
+        # ── v1.65: Akkus können einen Platz im Inventar haben (ohne DB-Fremdschlüssel) ──
+        await _add_column_if_missing(conn, "batteries", "position_id", "INTEGER NULL DEFAULT NULL")
+
     log.info("Migrationen abgeschlossen")
 
 

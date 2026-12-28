@@ -289,6 +289,7 @@ class BatteryBase(BaseModel):
     value_new: Optional[float] = None
     status: BatteryStatus = BatteryStatus.aktiv
     comment: Optional[str] = None
+    position_id: Optional[int] = None        # Platz im Inventar
 
 class BatteryCreate(BatteryBase):
     pass
@@ -302,10 +303,12 @@ class BatteryUpdate(BaseModel):
     value_new: Optional[float] = None
     status: Optional[BatteryStatus] = None
     comment: Optional[str] = None
+    position_id: Optional[int] = None        # null = Platz entfernen
 
 class BatteryOut(BatteryBase):
     id: int
     created_at: datetime
+    position: Optional[dict] = None          # Code und Pfad des Platzes (services/inventory.py describe())
 
     class Config:
         from_attributes = True

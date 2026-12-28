@@ -37,6 +37,16 @@ def _status(value) -> InvItemStatus:
         return InvItemStatus.aktiv
 
 
+async def places_by_position(db: AsyncSession) -> dict[int, dict]:
+    """Position-ID → {area, furniture, level, position}: natuerlicher Schluessel des Platzes fuer Werkzeug und Akkus."""
+    rows = (await db.execute(
+        select(InvPosition.id, MachineLocation.name, InvFurniture.number, InvLevel.number, InvPosition.number)
+        .join(InvLevel, InvLevel.id == InvPosition.level_id)
+        .join(InvFurniture, InvFurniture.id == InvLevel.furniture_id)
+        .join(MachineLocation, MachineLocation.id == InvFurniture.area_id))).all()
+    return {pid: {"area": a, "furniture": f, "level": l, "position": p} for pid, a, f, l, p in rows}
+
+
 # ── Export ───────────────────────────────────────────────────────────────────
 async def export_inventory(db: AsyncSession) -> dict:
     areas = (await db.execute(select(MachineLocation).order_by(MachineLocation.sort_order, MachineLocation.name))).scalars().all()
@@ -52,15 +62,9 @@ async def export_inventory(db: AsyncSession) -> dict:
     for p in poss:
         pos_by_lvl.setdefault(p.level_id, []).append(p)
 
-    # Position → (Bereich, Moebel, Ebene, Position) fuer Werkzeug-Verweise
     furn_by_id = {f.id: f for f in furns}
     lvl_by_id = {l.id: l for l in lvls}
-    place_by_pos = {}
-    for p in poss:
-        l = lvl_by_id.get(p.level_id)
-        f = furn_by_id.get(l.furniture_id) if l else None
-        if f and f.area_id in area_name:
-            place_by_pos[p.id] = {"area": area_name[f.area_id], "furniture": f.number, "level": l.number, "position": p.number}
+    place_by_pos = await places_by_position(db)
 
     floors = (await db.execute(select(InvFloor).order_by(InvFloor.sort_order, InvFloor.id))).scalars().all()
     floor_name = {f.id: f.name for f in floors}

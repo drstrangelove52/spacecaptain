@@ -15,7 +15,7 @@ from sqlalchemy import select, func, or_, and_, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.database import get_db
-from app.models import MachineLocation, Machine, MachineOwner, User, LogType
+from app.models import Battery, BatteryStatus, MachineLocation, Machine, MachineOwner, User, LogType
 from app.models_inventory import (InvFurniture, InvLevel, InvPosition, InvItem, InvPlacement,
                                   FurnitureKind, InvItemStatus)
 from app.services import inventory as inv
@@ -217,17 +217,6 @@ async def _get_furniture(db: AsyncSession, fid: int) -> InvFurniture:
     return f
 
 
-async def _count_items(db: AsyncSession, *, position_ids=None, level_id=None, furniture_id=None) -> int:
-    q = select(func.count(InvItem.id)).join(InvPosition, InvPosition.id == InvItem.position_id)
-    if position_ids is not None:
-        q = q.where(InvItem.position_id.in_(position_ids))
-    if level_id is not None:
-        q = q.where(InvPosition.level_id == level_id)
-    if furniture_id is not None:
-        q = q.join(InvLevel, InvLevel.id == InvPosition.level_id).where(InvLevel.furniture_id == furniture_id)
-    return await db.scalar(q) or 0
-
-
 async def _resolve_target(db: AsyncSession, position_id: Optional[int], code: Optional[str]) -> Optional[InvPosition]:
     if code and code.strip():
         return await inv.resolve_position(db, code)
@@ -334,6 +323,9 @@ async def tree(db: AsyncSession = Depends(get_db), _: User = Depends(get_current
     counts = dict((await db.execute(
         select(InvItem.position_id, func.count(InvItem.id))
         .where(InvItem.position_id.is_not(None)).group_by(InvItem.position_id))).all())
+    bcounts = dict((await db.execute(
+        select(Battery.position_id, func.count(Battery.id))
+        .where(Battery.position_id.is_not(None)).group_by(Battery.position_id))).all())
 
     mcount = dict((await db.execute(
         select(Machine.area_id, func.count(Machine.id)).where(Machine.area_id.is_not(None))
@@ -360,36 +352,40 @@ async def tree(db: AsyncSession = Depends(get_db), _: User = Depends(get_current
 
     out = []
     for a in areas:
-        a_total = 0
+        a_total = a_batt = 0
         f_list = []
         for f in furn_by_area.get(a.id, []):
-            f_total = 0
+            f_total = f_batt = 0
             f_machines = 0
             l_list = []
             for l in lvl_by_furn.get(f.id, []):
                 p_list = []
-                l_total = 0
+                l_total = l_batt = 0
                 for p in pos_by_level.get(l.id, []):
                     n = counts.get(p.id, 0)
+                    b = bcounts.get(p.id, 0)
                     l_total += n
+                    l_batt += b
                     p_list.append({
-                        "id": p.id, "number": p.number, "label": p.label, "item_count": n,
+                        "id": p.id, "number": p.number, "label": p.label, "item_count": n, "battery_count": b,
                         "code": inv.short_code(a.code, f.number, l.number, p.number),
                     })
                 f_total += l_total
+                f_batt += l_batt
                 ms = sorted(on_level.get(l.id, []) + (on_furn.get(f.id, []) if l.number == 0 else []))
                 f_machines += len(ms)
                 l_list.append({
-                    "id": l.id, "number": l.number, "label": l.label, "item_count": l_total,
+                    "id": l.id, "number": l.number, "label": l.label, "item_count": l_total, "battery_count": l_batt,
                     "code": inv.short_code(a.code, f.number, l.number), "positions": p_list,
                     "machines": ms,
                 })
             a_total += f_total
+            a_batt += f_batt
             fo = _furniture_out(a, f)
-            fo.update({"item_count": f_total, "machine_count": f_machines, "levels": l_list})
+            fo.update({"item_count": f_total, "battery_count": f_batt, "machine_count": f_machines, "levels": l_list})
             f_list.append(fo)
         ao = _area_out(a, machine_count=mcount.get(a.id, 0))
-        ao.update({"item_count": a_total, "furniture": f_list})
+        ao.update({"item_count": a_total, "battery_count": a_batt, "furniture": f_list})
         out.append(ao)
     return out
 
@@ -446,9 +442,9 @@ async def delete_furniture(fid: int, db: AsyncSession = Depends(get_db),
     f = await _get_furniture(db, fid)
     if f.number == 0:
         raise HTTPException(400, "S0 («ohne Möbel») lässt sich nicht löschen")
-    n = await _count_items(db, furniture_id=f.id)
-    if n:
-        raise HTTPException(409, f"Im Möbel liegen noch {n} Werkzeuge — zuerst umlagern")
+    held = await inv.contents_text(db, furniture_id=f.id)
+    if held:
+        raise HTTPException(409, f"Im Möbel liegen noch {held} — zuerst umlagern")
     area = await _get_area(db, f.area_id)
     code = inv.short_code(area.code, f.number)
     await db.execute(update(InvPlacement).where(InvPlacement.furniture_id == f.id).values(furniture_id=None, level_id=None))
@@ -496,9 +492,9 @@ async def delete_level(lid: int, db: AsyncSession = Depends(get_db),
         raise HTTPException(404, "Ebene nicht gefunden")
     if lvl.number == 0:
         raise HTTPException(400, "E0 lässt sich nicht löschen")
-    n = await _count_items(db, level_id=lvl.id)
-    if n:
-        raise HTTPException(409, f"Auf der Ebene liegen noch {n} Werkzeuge — zuerst umlagern")
+    held = await inv.contents_text(db, level_id=lvl.id)
+    if held:
+        raise HTTPException(409, f"Auf der Ebene liegen noch {held} — zuerst umlagern")
     await db.execute(update(InvPlacement).where(InvPlacement.level_id == lvl.id).values(level_id=None))
     await db.delete(lvl)
     await db.commit()
@@ -534,9 +530,9 @@ async def delete_position(pid: int, db: AsyncSession = Depends(get_db),
         raise HTTPException(404, "Position nicht gefunden")
     if pos.number == 0:
         raise HTTPException(400, "P0 lässt sich nicht löschen")
-    n = await _count_items(db, position_ids=[pos.id])
-    if n:
-        raise HTTPException(409, f"Am Platz liegen noch {n} Werkzeuge — zuerst umlagern")
+    held = await inv.contents_text(db, position_id=pos.id)
+    if held:
+        raise HTTPException(409, f"Am Platz liegen noch {held} — zuerst umlagern")
     await db.delete(pos)
     await db.commit()
     return {"ok": True}
@@ -860,6 +856,16 @@ async def search(q: str = Query("", max_length=100), limit: int = Query(30, ge=1
         results.append({"type": "machine", "id": d["id"], "name": d["name"], "category": d["category"],
                         "path": d["path"], "area": d["area"] and d["area"]["name"], "code": None,
                         "color": d["area"] and d["area"]["color"], "stands_on": d["stands_on"]})
+    # Akkus (Name/Nummer, Hersteller, Modell, Seriennummer); ausgemusterte nicht
+    bconds = [or_(Battery.name.ilike(f"%{w}%"), Battery.manufacturer.ilike(f"%{w}%"),
+                  Battery.model.ilike(f"%{w}%"), Battery.serial_number.ilike(f"%{w}%")) for w in words]
+    batts = (await db.execute(select(Battery).where(Battery.status != BatteryStatus.ausgemustert, *bconds)
+                              .order_by(Battery.name, Battery.id).limit(limit))).scalars().all()
+    places = await inv.positions_info(db, [b.position_id for b in batts])
+    for b in batts:
+        pos = places.get(b.position_id)
+        results.append({"type": "battery", "id": b.id, "name": b.label, "status": b.status.value, "position": pos,
+                        "code": pos and pos["code"], "path": pos["path"] if pos else "", "color": pos and pos["color"]})
     return results
 
 

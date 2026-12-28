@@ -155,6 +155,7 @@
     <div class="inv-tabs">
       <div class="inv-tab active" data-tab="items" onclick="Inv.showTab('items')">🔧 Werkzeug</div>
       <div class="inv-tab" data-tab="machines" onclick="Inv.showTab('machines')">🏭 Maschinen</div>
+      <div class="inv-tab" data-tab="batteries" onclick="Inv.showTab('batteries')">🔋 Akkus</div>
       <div class="inv-tab" data-tab="plan" onclick="Inv.showTab('plan')">🗺️ Plan</div>
       <div class="inv-tab" data-tab="structure" onclick="Inv.showTab('structure')">🗄️ Struktur</div>
       <div class="inv-tab" data-tab="labels" onclick="Inv.showTab('labels')">🏷️ Etiketten</div>
@@ -175,6 +176,7 @@
         <button class="btn btn-primary" onclick="Inv.openItemModal()">+ Werkzeug</button>
       </div>
       <div id="inv-machine-hits" class="inv-hint" style="display:none"></div>
+      <div id="inv-battery-hits" class="inv-hint" style="display:none"></div>
       <div class="table-wrap" style="margin-bottom:0">
         <table><thead><tr><th>Name</th><th>Menge</th><th>Standort</th><th>Status</th><th></th></tr></thead>
         <tbody id="inv-items-body"></tbody></table>
@@ -202,6 +204,8 @@
         <tbody id="inv-machines-body"></tbody></table>
       </div>
     </div>
+
+    <div class="inv-page" id="inv-page-batteries"></div>
 
     <div class="inv-page" id="inv-page-plan">
       <details class="inv-hint">
@@ -366,6 +370,7 @@
     root.querySelectorAll('.inv-page').forEach(p => p.classList.toggle('active', p.id === 'inv-page-' + name));
     if (name === 'items') loadItems();
     if (name === 'machines') loadMachines();
+    if (name === 'batteries') showBatteriesTab();
     if (name === 'structure') renderStructure();
     if (name === 'labels') loadLabels();
     if (name === 'plan') loadPlan();
@@ -431,6 +436,7 @@
     $('btn-prev').disabled = itemsPage === 0;
     $('btn-next').disabled = to >= r.total;
     showMachineHits(q);
+    showBatteryHits(q);
   }
 
   async function deleteItem(id) {
@@ -448,13 +454,22 @@
   const lvlLabel = (l) => l.number === 0 ? 'Ebene offen / nicht unterteilt (E00)' : `${l.label || 'Ebene ' + l.number} (E${pad2(l.number)})`;
   const posLabel = (p) => p.number === 0 ? 'kein fester Platz (P00)' : `${p.label || 'Platz ' + p.number} (P${pad2(p.number)})`;
 
+  // Dieselbe Auswahl dient dem Werkzeug- (i) und dem Akku-Formular (b); offen ist immer nur eines davon.
+  let locPrefix = 'i';
+  const L = (id) => $(locPrefix + '-' + id);
+  const locBox = (p) => `<div class="inv-loc-box">
+          <input class="form-input" id="inv-${p}-code" placeholder="Code, z.B. ELE-M02-E03" onchange="Inv.applyCodeField()" style="font-family:var(--mono)">
+          <div class="form-row"><select class="form-input" id="inv-${p}-area" onchange="Inv.locAreaChanged()"></select><select class="form-input" id="inv-${p}-furn" onchange="Inv.locFurnChanged()"></select></div>
+          <div class="form-row"><select class="form-input" id="inv-${p}-lvl" onchange="Inv.locLvlChanged()"></select><select class="form-input" id="inv-${p}-pos" onchange="Inv.syncCodeField()"></select></div>
+        </div>`;
+  const locOf = (pos) => pos ? { area: pos.area_id, furn: pos.furniture_id, lvl: pos.level_id, pos: pos.position_id } : {};
   function fillLocSelects(sel) {
-    const aSel = $('i-area');
+    const aSel = L('area');
     aSel.innerHTML = '<option value="">— kein Platz —</option>' +
       tree.map(a => `<option value="${a.id}" ${a.code ? '' : 'disabled'}>${esc(a.name)}${a.code ? ` (${esc(a.code)})` : ' — Kürzel fehlt'}</option>`).join('');
     aSel.value = sel.area || '';
     const a = areaById(aSel.value);
-    const fSel = $('i-furn'), lSel = $('i-lvl'), pSel = $('i-pos');
+    const fSel = L('furn'), lSel = L('lvl'), pSel = L('pos');
     [fSel, lSel, pSel].forEach(s => { s.innerHTML = ''; s.disabled = !a; });
     if (!a) { syncCodeField(); return; }
     fSel.innerHTML = a.furniture.map(f => `<option value="${f.id}">${esc(furnLabel(f))}</option>`).join('');
@@ -467,18 +482,18 @@
     pSel.value = sel.pos || l.positions.find(p => p.number === 0).id;
     syncCodeField();
   }
-  const locAreaChanged = () => fillLocSelects({ area: $('i-area').value });
-  const locFurnChanged = () => fillLocSelects({ area: $('i-area').value, furn: $('i-furn').value });
-  const locLvlChanged = () => fillLocSelects({ area: $('i-area').value, furn: $('i-furn').value, lvl: $('i-lvl').value });
+  const locAreaChanged = () => fillLocSelects({ area: L('area').value });
+  const locFurnChanged = () => fillLocSelects({ area: L('area').value, furn: L('furn').value });
+  const locLvlChanged = () => fillLocSelects({ area: L('area').value, furn: L('furn').value, lvl: L('lvl').value });
   function currentPositionNode() {
-    const a = areaById($('i-area').value); if (!a) return null;
-    const f = a.furniture.find(x => x.id == $('i-furn').value); if (!f) return null;
-    const l = f.levels.find(x => x.id == $('i-lvl').value); if (!l) return null;
-    return l.positions.find(x => x.id == $('i-pos').value) || null;
+    const a = areaById(L('area').value); if (!a) return null;
+    const f = a.furniture.find(x => x.id == L('furn').value); if (!f) return null;
+    const l = f.levels.find(x => x.id == L('lvl').value); if (!l) return null;
+    return l.positions.find(x => x.id == L('pos').value) || null;
   }
-  function syncCodeField() { const p = currentPositionNode(); $('i-code').value = p ? p.code : ''; }
+  function syncCodeField() { const p = currentPositionNode(); L('code').value = p ? p.code : ''; }
   function applyCodeField() {
-    const raw = $('i-code').value.trim().toUpperCase();
+    const raw = L('code').value.trim().toUpperCase();
     if (!raw) { fillLocSelects({}); return; }
     const m = raw.match(/^([A-Z0-9]{3})(?:-M(\d{1,3}))?(?:-E(\d{1,3}))?(?:-P(\d{1,3}))?$/);
     const fail = (msg) => { showToast(esc(msg), 'error'); syncCodeField(); };
@@ -502,11 +517,7 @@
           <select class="form-input" id="inv-i-status"><option value="aktiv">aktiv</option><option value="defekt">defekt</option><option value="ausgemustert">ausgemustert</option></select></div>
       </div>
       <div class="form-group"><label class="form-label">Standort</label>
-        <div class="inv-loc-box">
-          <input class="form-input" id="inv-i-code" placeholder="Code, z.B. ELE-M02-E03" onchange="Inv.applyCodeField()" style="font-family:var(--mono)">
-          <div class="form-row"><select class="form-input" id="inv-i-area" onchange="Inv.locAreaChanged()"></select><select class="form-input" id="inv-i-furn" onchange="Inv.locFurnChanged()"></select></div>
-          <div class="form-row"><select class="form-input" id="inv-i-lvl" onchange="Inv.locLvlChanged()"></select><select class="form-input" id="inv-i-pos" onchange="Inv.syncCodeField()"></select></div>
-        </div></div>
+        ${locBox('i')}</div>
       <div class="form-group"><label class="form-label">Beschreibung</label><textarea class="form-input" id="inv-i-desc" style="min-height:70px"></textarea></div>
       <details class="inv-acc" id="inv-i-acc">
         <summary>Buchhaltung / Versicherung (optional)</summary>
@@ -534,8 +545,8 @@
     $('i-qty').value = item ? item.quantity : 1;
     $('i-status').value = item ? item.status : 'aktiv';
     $('i-desc').value = item ? item.description : '';
-    const pos = item && item.position;
-    fillLocSelects(pos ? { area: pos.area_id, furn: pos.furniture_id, lvl: pos.level_id, pos: pos.position_id } : {});
+    locPrefix = 'i';
+    fillLocSelects(locOf(item && item.position));
     $('i-name').focus();
   }
 
@@ -560,8 +571,47 @@
   }
 
   // ═══════════════════════════════════════════════════════
+  // Akkus: Liste und Formular gehören zu labmanager.html (sie laufen auch ohne Inventar);
+  // hier nur der Reiter, die Platzwahl im Formular und die Treffer in der Werkzeugsuche.
+  // ═══════════════════════════════════════════════════════
+  async function showBatteriesTab() {
+    const panel = document.getElementById('battery-panel');
+    if (panel.parentElement !== $('page-batteries')) $('page-batteries').appendChild(panel);
+    await loadBatteries();
+    renderBatteriesPage();
+  }
+  // Gibt false zurück, wenn die Struktur nicht geladen werden konnte oder inzwischen ein anderer Akku offen ist.
+  async function mountBatteryPlace(el, position, stillOpen) {
+    ensureStyle();
+    const t = await GET('/inventory/tree');
+    if (!t || !stillOpen()) return false;
+    tree = t;
+    el.innerHTML = locBox('b');
+    locPrefix = 'b';
+    fillLocSelects(locOf(position));
+    return true;
+  }
+  function batteryPlaceId() { locPrefix = 'b'; const p = currentPositionNode(); return p ? p.id : null; }
+  function showBatteryHits(q) {
+    const box = $('battery-hits'), low = q.toLowerCase();
+    const hits = !q ? [] : cache.batteries.filter(b => b.status !== 'ausgemustert' &&
+      [b.name, b.manufacturer, b.model, b.serial_number, b.position && b.position.code].some(v => (v || '').toLowerCase().includes(low)));
+    box.style.display = hits.length ? 'block' : 'none';
+    if (!hits.length) return;
+    box.innerHTML = '🔋 <b>Akkus:</b> ' +
+      hits.slice(0, 6).map(b => `<span style="white-space:nowrap"><b>${esc(b.name || [b.manufacturer, b.model].filter(Boolean).join(' ') || 'Nr. ' + b.id)}</b> <span class="inv-dim">· ${esc(b.position ? b.position.code : 'ohne Platz')}</span></span>`).join(' &nbsp;·&nbsp; ') +
+      (hits.length > 6 ? ` … +${hits.length - 6}` : '') + ` · <a href="#" onclick="Inv.openBatteries(decodeURIComponent('${encodeURIComponent(q).replace(/'/g, '%27')}'));return false">in «Akkus» zeigen</a>`;
+  }
+  function openBatteries(q) {
+    document.getElementById('battery-search').value = q;
+    document.getElementById('battery-filter-status').value = '';
+    showTab('batteries');
+  }
+
+  // ═══════════════════════════════════════════════════════
   // Struktur
   // ═══════════════════════════════════════════════════════
+  const batt = (n) => n.battery_count ? ` · ${n.battery_count} Akkus` : '';
   function renderStructure() {
     const missing = tree.filter(a => !a.code).length;
     $('structure-tools').innerHTML = isPower()
@@ -579,7 +629,7 @@
           <span class="inv-swatch"></span>
           <span class="inv-name">${esc(a.name)}</span>
           ${a.code ? `<span class="inv-code">${esc(a.code)}</span>` : '<span class="badge badge-red">Kürzel fehlt</span>'}
-          <span class="inv-dim inv-small">${real.length} Möbel · ${a.item_count} Werkzeuge · ${a.machine_count || 0} Maschinen</span>
+          <span class="inv-dim inv-small">${real.length} Möbel · ${a.item_count} Werkzeuge · ${a.machine_count || 0} Maschinen${batt(a)}</span>
           <span class="inv-sp"></span>
           ${isPower() ? `<button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();Inv.openAreaModal(${a.id})">✏️ Bereich</button>
             <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();Inv.openFurnModal(null,${a.id})" ${a.code ? '' : 'disabled title="Zuerst ein Kürzel vergeben"'}>+ Möbel</button>` : ''}
@@ -600,7 +650,7 @@
         <span class="inv-code">${esc(f.code)}</span>
         <b>${title}</b>
         ${f.number > 0 ? `<span class="inv-dim inv-small">${KIND[f.kind] || ''}</span>` : ''}
-        <span class="inv-dim inv-small">${f.item_count} Werkzeuge${f.machine_count ? ` · ${f.machine_count} Maschinen` : ''}</span>
+        <span class="inv-dim inv-small">${f.item_count} Werkzeuge${f.machine_count ? ` · ${f.machine_count} Maschinen` : ''}${batt(f)}</span>
         ${f.label_outdated ? '<span class="badge badge-orange" title="Neu angelegt oder Code geändert: Etikett (neu) drucken">Etikett neu/veraltet</span>' : ''}
         <span class="inv-sp"></span>
         <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();Inv.gotoItems('${esc(f.code)}')">Werkzeug anzeigen</button>
@@ -619,7 +669,7 @@
     return `<div class="inv-lvl">
       <span class="inv-code">${esc(l.code)}</span>
       <span>${l.number === 0 ? '<i class="inv-dim">Ebene offen / nicht unterteilt</i>' : esc(l.label || 'Ebene ' + l.number)}</span>
-      <span class="inv-dim inv-small">${l.item_count} Werkzeuge</span>
+      <span class="inv-dim inv-small">${l.item_count} Werkzeuge${batt(l)}</span>
       ${l.machines && l.machines.length ? `<span class="inv-small" title="Maschinen auf dieser Ebene">🏭 ${l.machines.map(esc).join(', ')}</span>` : ''}
       <span class="inv-sp"></span>
       ${l.number > 0 ? `<button class="btn btn-ghost btn-sm" onclick="Inv.labelFor('${esc(l.code)}')" title="Dieses Etikett drucken / nachdrucken">🏷️</button>` : ''}
@@ -627,7 +677,7 @@
         <button class="btn btn-ghost btn-sm" onclick="Inv.addPositions(${l.id})">+ Platz</button>
         <button class="btn btn-danger btn-sm" onclick="Inv.deleteLevel(${l.id},'${esc(l.code)}')">🗑</button>` : ''}
       <div style="flex-basis:100%;padding-left:6px">${real.map(x => `
-        <span class="inv-pos" title="${esc(x.code)}">P${pad2(x.number)}${x.label ? ' · ' + esc(x.label) : ''}${x.item_count ? ` <b>${x.item_count}</b>` : ''}
+        <span class="inv-pos" title="${esc(x.code)}">P${pad2(x.number)}${x.label ? ' · ' + esc(x.label) : ''}${x.item_count ? ` <b>${x.item_count}</b>` : ''}${x.battery_count ? ` <b title="Akkus">🔋${x.battery_count}</b>` : ''}
           ${p ? `<a href="#" onclick="Inv.renamePos(${x.id});return false" title="Name">✎</a>
           <a href="#" onclick="Inv.deletePos(${x.id},'${esc(x.code)}');return false" title="Löschen" style="color:var(--danger)">✕</a>` : ''}
         </span>`).join('')}</div>
@@ -1589,7 +1639,7 @@
       if (/^[A-Za-z0-9]{3}$/.test(q)) h.areaCodes.push(q.toUpperCase());
       const res = await GET('/inventory/search?q=' + encodeURIComponent(q));
       (res || []).forEach(r => {
-        if (r.type === 'tool' && r.position) h.codes.push(r.position.code);
+        if ((r.type === 'tool' || r.type === 'battery') && r.position) h.codes.push(r.position.code);
         else if (r.type === 'furniture') h.codes.push(r.code);
         else if (r.type === 'machine') { h.machineIds.push(r.id); if (r.stands_on) h.codes.push(r.stands_on.code); }
       });
@@ -1670,6 +1720,7 @@
   // Anmeldung am LabManager
   // ═══════════════════════════════════════════════════════
   window.Inv = {
+    loadTree, mountBatteryPlace, batteryPlaceId, openBatteries,
     showTab, debouncedLoadItems, reloadItems, toggleChip, pageItems, openItemModal, deleteItem, clearBanner,
     locAreaChanged, locFurnChanged, locLvlChanged, syncCodeField, applyCodeField,
     toggleArea, toggleFurn, gotoItems, openAreaModal, suggestAreaCode, assignMissingCodes,

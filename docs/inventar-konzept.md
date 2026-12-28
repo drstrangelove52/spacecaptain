@@ -273,7 +273,7 @@ selten genutzte oder abgeschlossene Bereiche auslagern. Vermessung (Zeilen, grob
 | Einstellungen (+ Backup, Update, Tailscale, MCP) | ~1200 | mittel | 3 (nur Admins) |
 | Berechtigungen | ~420 | mittel | bei Bedarf |
 | Automationen (+ Bedingungen-Editor) | ~250 | gering | bei Bedarf |
-| Akkus | ~175 | gering | später evtl. ins Inventar-Modul (Standort) |
+| Akkus | ~175 | gering | bleiben im Kern (laufen auch ohne Inventar); Reiter im Inventar seit v1.65 |
 | Dashboard, Gäste, Maschinen | — | hoch | im Kern lassen |
 
 Regel: nur auslagern, wenn man dort ohnehin etwas ändert; je Bereich ein eigener Branch. Bei «alten»
@@ -557,8 +557,10 @@ Verworfen: Maschinen ebenfalls mit Platz und Etikett auszustatten. Dann wären b
 3. ~~Token-Teilung~~ → erledigt: Das Modul läuft im LabManager und teilt dessen Anmeldung.
 4. ~~Etiketten: Format und Grösse~~ → entschieden: vorgeschnittene A4-Bögen (Avery L6009-20), siehe 7b.
    Offen: Raster am echten Bogen bestätigen.
-5. **Verbrauchsmaterial und Akkus:** Die vorhandene Akku-Verwaltung (`batteries`, eigene
-   Seite unter AUSSTATTUNG) bleibt getrennt. Sollen Akkus später auch einen Standort
-   bekommen (`position_id` an `batteries`)? Da Akkus als loser Pool gelten,
-   wäre das eine nullable Ergänzung ohne Umbau.
+5. ~~Akkus~~ → entschieden 2026-12-28 (v1.65): Akkus werden **einzeln** geführt und bleiben eine eigene Tabelle
+   (`batteries`), erscheinen bei aktivem Inventar aber als Reiter «Akkus» (der Menüpunkt entfällt) und können einen
+   Platz haben (`batteries.position_id`, nullable, ohne DB-Fremdschlüssel). Nicht als Werkzeug geführt, weil das
+   Modul abschaltbar ist, viele gleiche Akkus die Werkzeugliste füllen würden und Hersteller/Modell dort fehlen.
+   Belegte Plätze sind gegen Löschen geschützt; Suche, Plan und Inventarliste kennen Akkus, die Gäste-Ansicht nicht.
+   Ein Eigentümer je Akku ist bewusst nicht vorgesehen (Entscheid 2026-12-28). Übriges Verbrauchsmaterial ist weiterhin nicht vorgesehen.
 6. **Mehrfachstandorte** (Werkzeug in mehreren Schränken): bewusst nicht vorgesehen.

@@ -55,6 +55,7 @@ async def _build_export_data(db: AsyncSession) -> dict:
     locations     = (await db.execute(select(MachineLocation).order_by(MachineLocation.sort_order, MachineLocation.name))).scalars().all()
     owners        = (await db.execute(select(MachineOwner).order_by(MachineOwner.sort_order, MachineOwner.name))).scalars().all()
     batteries     = (await db.execute(select(Battery).order_by(Battery.id))).scalars().all()
+    battery_places = await inv_backup_svc.places_by_position(db)     # Platz als natürlicher Schlüssel, keine DB-ID
     plugs         = (await db.execute(select(Plug).order_by(Plug.id))).scalars().all()
     machine_plugs_rows = (await db.execute(
         select(MachinePlug).order_by(MachinePlug.machine_id, MachinePlug.sort_order)
@@ -128,6 +129,7 @@ async def _build_export_data(db: AsyncSession) -> dict:
             "value_new":     b.value_new,
             "status":        b.status,
             "comment":       b.comment,
+            "place":         battery_places.get(b.position_id),
         } for b in batteries],
         "users": [{
             "name": u.name, "email": u.email, "role": u.role,
@@ -463,27 +465,34 @@ async def _do_import(payload: dict, db: AsyncSession, overwrite: bool = False, s
     # Neupreis -> Neuwert) haben noch den alten Schluessel "price_new".
     # name/serial_number im Schluessel: ohne sie wuerden mehrere baugleiche Akkus
     # (gleicher Hersteller/Modell/Kaufdatum/Preis) faelschlich als ein Duplikat gelten.
-    existing_battery_keys = {
-        (b.manufacturer, b.model, b.purchase_date.isoformat() if b.purchase_date else None, b.value_new,
-         b.name, b.serial_number)
-        for b in (await db.execute(select(Battery))).scalars().all()
-    }
+    # Gleiche Schluessel werden gezaehlt statt nur einmal uebernommen: 5 baugleiche Akkus ohne Nummer bleiben 5.
+    existing_batteries: dict[tuple, list] = {}
+    for b in (await db.execute(select(Battery).order_by(Battery.id))).scalars().all():
+        existing_batteries.setdefault(
+            (b.manufacturer, b.model, b.purchase_date.isoformat() if b.purchase_date else None, b.value_new,
+             b.name, b.serial_number), []).append(b)
+    battery_place_todo = []              # (Akku, Platz) — die Plaetze entstehen erst mit der Sektion «inventory»
     for b in payload.get("batteries", []):
         battery_value = b.get("value_new", b.get("price_new"))
         key = (b.get("manufacturer"), b.get("model"), b.get("purchase_date"), battery_value,
                b.get("name"), b.get("serial_number"))
-        if key in existing_battery_keys:
+        if existing_batteries.get(key):
+            row = existing_batteries[key].pop(0)
+            if overwrite and "place" in b:           # aeltere Backups ohne Platz lassen den aktuellen stehen
+                battery_place_todo.append((row, b["place"]))
             stats["skipped"] += 1
             continue
-        existing_battery_keys.add(key)
-        db.add(Battery(
+        row = Battery(
             name=b.get("name"),
             manufacturer=b.get("manufacturer"), model=b.get("model"),
             serial_number=b.get("serial_number"),
             purchase_date=date.fromisoformat(b["purchase_date"]) if b.get("purchase_date") else None,
             value_new=battery_value, status=b.get("status", "aktiv"),
             comment=b.get("comment"),
-        ))
+        )
+        db.add(row)
+        if b.get("place"):
+            battery_place_todo.append((row, b["place"]))
         stats.setdefault("batteries", 0)
         stats["batteries"] += 1
     await db.flush()
@@ -914,6 +923,13 @@ async def _do_import(payload: dict, db: AsyncSession, overwrite: bool = False, s
     # Neue Sektion → fehlt sie in älteren Backups, wird sie übersprungen (Kompatibilitätsregel).
     await db.flush()
     await inv_backup_svc.import_inventory(payload.get("inventory"), db, overwrite, stats)
+    if battery_place_todo:                                   # Platz der Akkus, sobald alle Moebel und Ebenen da sind
+        pos_by_place = {tuple(pl.values()): pid
+                        for pid, pl in (await inv_backup_svc.places_by_position(db)).items()}
+        for row, pl in battery_place_todo:
+            pl = pl or {}
+            row.position_id = pos_by_place.get(
+                (pl.get("area"), pl.get("furniture"), pl.get("level"), pl.get("position")))
 
     # ── Activity Log ──────────────────────────────────────
     existing_logs = {

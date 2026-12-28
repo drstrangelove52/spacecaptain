@@ -235,7 +235,7 @@ Jedes Gerät steht entweder als **Maschine** oder als **Werkzeug** im System, ni
 | Typisch | Einweisung, Smart Plug, Wartungsintervall | keine Einweisung, oft mehrere Stück |
 | Erfasst unter | Sidebar → Maschinen | Inventar → Werkzeug |
 
-**Versichern ist ein eigenes Thema:** Kaufdatum, Neuwert, Seriennummer und Eigentümer lassen sich bei beiden erfassen. Beim Werkzeug sind sie optional (Formularabschnitt «Buchhaltung / Versicherung»), z. B. für einen versicherten Akkuschrauber. Der Neuwert gilt **je Stück**; solche Geräte werden einzeln geführt, nicht als Sammelmenge. Die **📋 Inventarliste** (Maschinen-Seite) fragt im Dialog, was hinein soll: **Maschinen** und/oder **Werkzeug**, bei Werkzeug «nur mit erfasstem Neuwert» (Versicherung) oder «alle Werkzeuge» (Bestandsliste); Ausgabe als CSV oder Druck, mit Summe.
+**Versichern ist ein eigenes Thema:** Kaufdatum, Neuwert, Seriennummer und Eigentümer lassen sich bei beiden erfassen. Beim Werkzeug sind sie optional (Formularabschnitt «Buchhaltung / Versicherung»), z. B. für einen versicherten Akkuschrauber. Der Neuwert gilt **je Stück**; solche Geräte werden einzeln geführt, nicht als Sammelmenge. Die **📋 Inventarliste** (Maschinen-Seite) fragt im Dialog, was hinein soll: **Maschinen**, **Werkzeug** und/oder **Akkus** (ohne ausgemusterte), bei Werkzeug «nur mit erfasstem Neuwert» (Versicherung) oder «alle Werkzeuge» (Bestandsliste); Ausgabe als CSV oder Druck, mit Summe.
 
 **Faustregel für Handgeräte** (Akkuschrauber, Stichsäge, Lötstation): ohne Einweisung und mit festem Schrankplatz ist es Werkzeug; braucht es Einweisung, Plug oder Wartungsintervall, ist es eine Maschine.
 
@@ -257,6 +257,10 @@ Alle Nummern sind zweistellig. **00** heisst «nicht unterteilt oder noch nicht 
 1. **Bereiche** sind die bisherigen Standorte (dieselbe Liste, Maschinen → **⚙ Bereiche**). Jeder Bereich braucht ein **Kürzel** aus 3 Zeichen (wird vorgeschlagen) und kann eine Farbe haben. Ein geändertes Kürzel ändert alle Codes darunter; die Etiketten gelten dann als «veraltet».
 2. Inventar → **Struktur** → **+ Möbel**: Art, Name und Anzahl Ebenen/Plätze angeben.
 3. Löschen ist nur möglich, wenn nichts mehr daran hängt.
+
+### Akkus
+
+Bei aktivem Inventar stehen die Akkus unter Inventar → **Akkus** statt als eigener Menüpunkt. Jeder Akku wird einzeln geführt (Name/Nummer, Seriennummer, Status) und kann einen **Platz** haben, z. B. die Ladestation `WER-M01`. Die Suche im Reiter «Werkzeug» und im Plan findet Akkus ebenfalls; Gäste sehen sie nicht. Anlegen, bearbeiten und löschen können Power-Manager und Admins. Ein Möbel, eine Ebene oder ein Bereich lässt sich erst löschen, wenn auch keine Akkus mehr dort liegen.
 
 ### Werkzeug erfassen
 
