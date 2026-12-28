@@ -181,7 +181,7 @@ async function viewPlan(code, machineId, machineName) {
       if (r.ok) f.bgUrl = URL.createObjectURL(await r.blob());
     } catch (e) { /* Plan bleibt ohne Grundriss */ }
   }));
-  const ctl = InvPlan.mount($('plan'), d, { editable: false, zoomControls: true });                 // Knöpfe, Pinch, ganzer Plan als Start
+  const ctl = InvPlan.mount($('plan'), d, { editable: false, zoomControls: true, showNames: true });                 // Knöpfe, Pinch, ganzer Plan als Start
   ctl.setHighlight(hl);
   if (hl.codes.length + hl.machineIds.length + hl.areaCodes.length && ctl.zoomTo) { ctl.zoomTo(2.2); }   // auf das Ziel zoomen, mit − oder ⤢ wieder heraus
   if (ctl.scrollToHighlight) ctl.scrollToHighlight();

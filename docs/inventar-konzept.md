@@ -513,7 +513,7 @@ Verworfen: Maschinen ebenfalls mit Platz und Etikett auszustatten. Dann wären b
   (Reiter «EG», «OG» …), auf jedem **Räume** und **Treppen** als Rechtecke, dazu Bereiche (gestrichelte Zonen), Möbel und Maschinen
   (von unten nach oben gezeichnet). Räume anderer Stockwerke erscheinen als schwache Umrisse zur Orientierung. Möbel und Maschinen sind drehbar (0–359°), Bereiche nicht.
   **Beschriftungen** werden über allen Formen gezeichnet und weichen einander aus (`drawLabels()`, Vorrang Möbel/Maschinen, dann Bereiche, dann Räume):
-  schmale Möbel hochkant, Bereichs- und Raumnamen an der nächsten freien Stelle, sonst neben dem Element; der volle Name steht immer im Tooltip. Raster 100 cm, Einrasten auf 5 cm. Kein Hintergrundbild, kein Massstab-Import (bleibt Etappe 5).
+  schmale Möbel hochkant, Bereichs- und Raumnamen an der nächsten freien Stelle, sonst neben dem Element; der volle Name steht immer im Tooltip. Bereiche und Möbel tragen wie in «Struktur» den vollen Code als Schildchen (`WER`, `WER-M01`): im Lab Manager nur den Code, auf der Gäste-Seite zusätzlich den Namen (`showNames`, auf dem Handy gibt es keinen Tooltip). Raster 100 cm, Einrasten auf 5 cm. Kein Hintergrundbild, kein Massstab-Import (bleibt Etappe 5).
 - **Stockwerke, Räume, Treppen (Skizze vom 2026-10-19):** Der Makerspace ist nicht rechteckig und liegt auf zwei Stockwerken.
   Entschieden: **Räume sind Rechtecke** (L-förmige Räume aus zwei Rechtecken), keine freien Umrisse. Tabellen `inv_floors` (Name,
   Reihenfolge) und `inv_rooms` (Stockwerk, Name, `kind` = `raum`|`treppe`, Rechteck, Drehung, bei Treppen `link_floor_id` = Ziel-Stockwerk;

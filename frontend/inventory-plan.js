@@ -5,6 +5,7 @@
  *   const plan = InvPlan.mount(container, data, { editable, onChange(kind, id, rect|null, {points, before}), onMode(mode, count), onBackground(floorId, pos, prevPos), onSelect, onFloor, onSelect(sel|null), onFloor(id) });
  *   plan.setData(data); plan.setHighlight({ codes: ['ELE-M02'], machineIds: [3], areaCodes: ['ELE'] });
  *   Option zoomControls (Gäste-Seite): Knöpfe + − ⤢, Pinch-Zoom und Strg+Mausrad; plan.zoomTo(z) / plan.zoomFit(), Standard = ganzer Plan sichtbar.
+ *   Option showNames (Gäste-Seite): Bereiche und Möbel mit Code und Name beschriften, sonst nur mit dem Code (Name als Tooltip).
  *   plan.setMode('bg'|null) (Grundriss verschieben); plan.cropRect(cb) (Ausschnitt aufziehen); plan.pickPoints(n, cb); plan.drawPolygon(cb); plan.cancelMode(); plan.setBackground(floorId, patch);
  *   plan.setFloor(id); plan.floorId(); plan.select(kind, id); plan.place(kind, id, {x, y}|null);
  *   plan.update(kind, id, {x, w, rot, floor_id …}); plan.remove(kind, id); plan.toPolygon(id); plan.toRect(id);
@@ -51,10 +52,31 @@
     if (lines.length > maxLines) cut[cut.length - 1] = clip(cut[cut.length - 1] + '…', n);
     return { size, lines: cut, ok: lines.length * size * 1.15 <= ah && lines.every(l => l.length <= n) };
   }
-  function drawLabel(parent, fit, attrs, anchorX, topY) {
-    const t = svgEl('text', Object.assign({ 'font-size': fit.size, 'font-weight': 700, 'pointer-events': 'none' }, attrs), parent);
-    fit.lines.forEach((l, i) => { const ts = svgEl('tspan', { x: anchorX, y: topY + fit.size * (0.85 + i * 1.15) }, t); ts.textContent = l; });
+  // Codes stehen wie in «Struktur» als Schildchen neben dem Namen; im Text sind sie mit CODE markiert (das Zeichen rechnet den Rand des Schildchens mit)
+  const CODE = '\uE000';
+  function drawLabel(parent, fit, attrs, anchorX, topY, chips, color) {
+    const { transform, ...rest } = attrs, g = transform ? svgEl('g', { transform }, parent) : parent;
+    const t = svgEl('text', Object.assign({ 'font-size': fit.size, 'font-weight': 700, 'pointer-events': 'none' }, rest), g);
+    let pos = 0;                                                 // Zeichenposition im <text>, zum Ausmessen der Codes
+    fit.lines.forEach((l, i) => {
+      const y = topY + fit.size * (0.85 + i * 1.15), parts = l.split(/(\uE000\S+)/).map(q => q.trim()).filter(Boolean);
+      parts.forEach((q, j) => {
+        const code = q[0] === CODE, txt = code ? q.slice(1) : q;
+        const ts = svgEl('tspan', Object.assign(j ? { dx: fit.size * .55 } : { x: anchorX, y }, code ? { 'font-weight': 400, 'font-size': fit.size * .86, fill: 'var(--text)', stroke: 'none' } : {}), t);
+        if (code) { ts.style.fontFamily = 'var(--mono,monospace)'; if (chips) chips.push({ t, from: pos, to: pos + txt.length - 1, y, size: fit.size, color }); }
+        ts.textContent = txt; pos += txt.length;
+      });
+    });
     return t;
+  }
+  function drawChips(chips) {                                    // erst alles ausmessen, dann zeichnen (sonst rechnet der Browser das Layout für jedes Schildchen neu)
+    const at = chips.map(c => { try { return [c.t.getStartPositionOfChar(c.from).x, c.t.getEndPositionOfChar(c.to).x]; } catch (e) { return null; } });
+    chips.forEach((c, i) => {
+      if (!at[i] || !(at[i][1] > at[i][0])) return;              // Plan gerade nicht sichtbar: Code ohne Schildchen
+      const pad = c.size * .22, r = svgEl('rect', { x: at[i][0] - pad, y: c.y - c.size * .82, width: at[i][1] - at[i][0] + 2 * pad, height: c.size * 1.06, rx: c.size * .16,
+        fill: 'var(--surface)', 'fill-opacity': .85, stroke: c.color, 'stroke-width': c.size * .06 });
+      c.t.parentNode.insertBefore(r, c.t);
+    });
   }
   const HALO = { stroke: 'var(--surface)', 'stroke-opacity': .85, 'paint-order': 'stroke', 'stroke-linejoin': 'round' };   // heller Rand: lesbar auf Linien des Grundrisses
   const labelBox = (size, lines) => ({ w: Math.max(...lines.map(l => l.length)) * size * CHAR_W, h: lines.length * size * 1.15 });
@@ -174,9 +196,15 @@
       : floorOf(kind, o) === floor);
 
     function labelFor(kind, o) {
-      if (kind === 'furniture') return o.code.replace(/^[A-Z0-9]{3}-/, '') + (o.title && o.title !== o.code ? ' ' + o.title : '');
-      if (kind === 'area') return (o.code ? o.code + ' ' : '') + o.name;
+      if (kind === 'furniture') return o.code + (o.title && o.title !== o.code ? ' ' + o.title : '');
+      if (kind === 'area') return o.name + (o.code ? ' (' + o.code + ')' : '');
       return o.name;
+    }
+    // Im Plan steht nur der Code (Name im Tooltip); mit opts.showNames (Gäste-Seite, Handy ohne Tooltip) Code und Name
+    function chipText(kind, o) {
+      if (kind === 'furniture') return CODE + (opts.showNames ? labelFor(kind, o) : o.code);
+      if (kind === 'area' && o.code) return (opts.showNames ? o.name + ' ' : '') + CODE + o.code;
+      return labelFor(kind, o);
     }
 
     function renderBar() {
@@ -331,13 +359,14 @@
     // Beschriftungen liegen über allen Formen und weichen einander aus. Reihenfolge = Vorrang: Möbel/Maschinen, Bereiche, Räume.
     function drawLabels(view) {
       const fmax = Math.max(22, span / 40), min = fmax * 0.3, gap = fmax * 0.15;
+      const chips = [], colorOf = (o) => o.color || '#22d3ee';
       const shown = (kind) => list(kind).filter(o => visible(kind, o));
       const items = [...shown('furniture').map(o => ['furniture', o]), ...shown('machine').map(o => ['machine', o])];
       const taken = items.map(([, o]) => worldBox(o.plan)).concat(shown('room').filter(o => o.kind !== 'raum').map(o => worldBox(o.plan)));
       const areaBoxes = shown('area').map(o => worldBox(o.plan));
       const group = (kind, o) => svgEl('g', { class: anyHl() && kind !== 'room' && !isHit(kind, o) ? 'invplan-dim' : null, 'pointer-events': 'none' }, svg);
       const put = (kind, o, s, attrs) => {
-        drawLabel(group(kind, o), s, Object.assign({ fill: 'var(--text)', 'stroke-width': s.size * .22 }, HALO, attrs), s.x, s.y);
+        drawLabel(group(kind, o), s, Object.assign({ fill: 'var(--text)', 'stroke-width': s.size * .22 }, HALO, attrs), s.x, s.y, chips, colorOf(o));
         taken.push({ x: s.x, y: s.y, w: s.w, h: s.h });
       };
       // Neben dem Element (rechts, links, unten, oben), wenn innen kein Platz ist
@@ -355,7 +384,7 @@
       const outside = [];
       for (const [kind, o] of items) {
         const p = o.plan, cx = p.x + p.w / 2, cy = p.y + p.h / 2, rot = ((p.rot || 0) % 180 + 180) % 180;
-        const full = labelFor(kind, o), short = kind === 'furniture' ? full.split(' ')[0] : full;
+        const full = chipText(kind, o), short = kind === 'furniture' ? full.split(' ')[0] : full;
         const swap = rot === 90, w = swap ? p.h : p.w, h = swap ? p.w : p.h, base = rot % 90 === 0 ? 0 : rot > 90 ? rot - 180 : rot;
         const fit = (txt, up) => Object.assign(fitText(txt, up ? h : w, up ? w : h, fmax * .5, min, min * .2), { angle: up ? (base > 0 ? base - 90 : base === 0 ? -90 : base + 90) : base });
         const best = (txt) => {                              // waagrecht; hochkant nur, wenn es sonst nicht oder deutlich kleiner passt
@@ -363,7 +392,7 @@
           return a.ok && !(b.ok && b.size > a.size * 1.5) ? a : b.ok ? b : null;
         };
         const draw = (f) => drawLabel(group(kind, o), f, { 'text-anchor': 'middle', fill: kind === 'machine' ? '#000' : 'var(--text)', transform: f.angle ? `rotate(${f.angle} ${cx} ${cy})` : null },
-          cx, cy - f.lines.length * f.size * 1.15 / 2);
+          cx, cy - f.lines.length * f.size * 1.15 / 2, chips, colorOf(o));
         const f = best(full) || (short !== full ? best(short) : null);
         if (f) draw(f); else outside.push({ kind, o, full, short, clipped: fit(full, h > w * 1.5), draw });
       }
@@ -373,16 +402,17 @@
         else if (clipped.size * 1.15 <= Math.min(b.w, b.h) && clipped.lines[0].length >= 4) draw(clipped);      // sonst bleibt nur der Tooltip
       }
       for (const o of shown('area')) {
-        const full = labelFor('area', o), size = fmax * .8, own = worldBox(o.plan);
+        const full = chipText('area', o), size = fmax * .6, own = worldBox(o.plan);
         const s = findSpot(o, full, taken, size, min * 1.1, gap)
           || beside(o, full, min * 1.3, ['u', 'o', 'r', 'l'], taken.concat(areaBoxes.filter(q => !(q.x === own.x && q.y === own.y && q.w === own.w && q.h === own.h))))
-          || (o.code ? findSpot(o, o.code, taken, size, min, gap / 2) : null);
+          || (o.code ? findSpot(o, CODE + o.code, taken, size, min, gap / 2) : null);
         if (s) put('area', o, s);
       }
       for (const o of shown('room').filter(r => r.kind === 'raum')) {      // Raumname möglichst ausserhalb der Bereiche
         const s = findSpot(o, o.name, taken.concat(areaBoxes), fmax * .6, min, gap) || findSpot(o, o.name, taken, fmax * .6, min, gap);
         if (s) put('room', o, s, { 'fill-opacity': .7 });
       }
+      drawChips(chips);
     }
 
     // Grösse ändern an allen vier Kanten (Streifen entlang der Linie) und vier Ecken; die gegenüberliegende Kante bleibt stehen
@@ -774,6 +804,7 @@
       },
     };
     render();
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (svg.isConnected) render(); });   // Schildchen passen erst mit der geladenen Schrift genau
     return api;
   }
 
