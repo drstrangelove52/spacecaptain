@@ -1872,7 +1872,7 @@ sudo ./install-service.sh</pre>
               <div class="help-article-body">
                 <em>(Power-Manager und Admin)</em>
                 <ol>
-                  <li><strong>Bereiche</strong> pflegst du wie bisher über Maschinen → «⚙ Bereiche» (oder Inventar → Struktur). Jeder Bereich braucht ein <strong>Kürzel</strong> aus 3 Zeichen; das System schlägt eines vor. Ändert sich das Kürzel, ändern sich alle Codes darunter, die Etiketten gelten dann als «veraltet».</li>
+                  <li><strong>Bereiche</strong> pflegst du wie bisher über Maschinen → «⚙ Bereiche» (oder Inventar → Struktur). Jeder Bereich braucht ein <strong>Kürzel</strong> aus 3 Zeichen; das System schlägt eines vor. Ändert sich das Kürzel, ändern sich alle Codes darunter, die Etiketten gelten dann als «veraltet». Bei jeder Änderung eines bestehenden Kürzels fragt das System vorher nach und zeigt, was betroffen ist und welche Möbel als gedruckt markiert sind; dasselbe gilt, wenn du ein Möbel in einen anderen Bereich verschiebst.</li>
                   <li>Inventar → <strong>Struktur</strong> → «+ Möbel»: Art, Name und Anzahl Ebenen/Plätze angeben. Ebenen und Plätze lassen sich später ergänzen.</li>
                   <li>Löschen geht nur, wenn nichts mehr daran hängt (Werkzeug, Maschinen).</li>
                 </ol>
@@ -4096,6 +4096,32 @@ async function showLocationsModal(){
   document.getElementById('modal-footer').innerHTML='<button class="btn btn-ghost" onclick="closeModal()">Schließen</button>';
 }
 
+// Rückfrage, bevor sich Codes ändern, die auf Etiketten stehen können (auch von modules/inventory.js genutzt).
+// change: {areaId, newCode} = Kürzel eines Bereichs, {furnitureId, newAreaId} = Möbel in anderen Bereich. Erscheint bei jeder Änderung eines bestehenden Codes.
+async function _confirmCodeChange(change){
+  const tree=await GET('/inventory/tree');
+  if(!tree) return false;                          // Fehler wurde schon angezeigt; ohne Prüfung nichts ändern
+  let furn,title,from;
+  if(change.areaId){
+    const a=tree.find(x=>x.id===change.areaId);
+    if(!a||!a.code||a.code===change.newCode) return true;
+    furn=a.furniture; from=a.code;
+    title=change.newCode?`Kürzel «${a.code}» in «${change.newCode}» ändern?`:`Kürzel «${a.code}» entfernen?`;
+  }else{
+    const a=tree.find(x=>x.furniture.some(f=>f.id===change.furnitureId)), to=tree.find(x=>x.id===change.newAreaId);
+    if(!a||!to||a.id===to.id) return true;
+    furn=a.furniture.filter(f=>f.id===change.furnitureId); from=furn[0].code;
+    title=`Möbel ${from} nach «${to.name}» verschieben? Es bekommt dort einen neuen Code (${to.code}-M…).`;
+  }
+  const real=furn.filter(f=>f.number>0), printed=real.filter(f=>!f.label_outdated), items=furn.reduce((n,f)=>n+(f.item_count||0),0);
+  const lines=[];
+  if(printed.length) lines.push(`⚠ ${printed.length===1?'1 Möbel ist':printed.length+' Möbel sind'} als gedruckt markiert (${printed.slice(0,5).map(f=>f.code).join(', ')}${printed.length>5?' …':''}).`);
+  lines.push(`Betroffen: ${real.length} Möbel samt Ebenen und Plätzen, ${items} ${items===1?'Werkzeug':'Werkzeuge'}.`);
+  lines.push(`Schon angebrachte Etiketten mit «${from}» stimmen danach nicht mehr:\n• QR-Codes auf Möbeln und Ebenen finden nichts mehr\n• auf Werkzeug-Etiketten steht der alte Platz`);
+  lines.push('Drucke die Etiketten danach neu und ersetze sie.');
+  return confirm(title+'\n\n'+lines.join('\n\n'));
+}
+
 async function saveLocation(id){
   const name=document.getElementById(`loc-name-${id}`)?.value.trim();
   const sort_order=parseInt(document.getElementById(`loc-order-${id}`)?.value)||0;
@@ -4106,6 +4132,8 @@ async function saveLocation(id){
     if(code) body.code=code;                       // leer = unverändert (Entfernen nur im Inventar)
     const ce=document.getElementById(`loc-color-${id}`);
     if(ce && ce.value!==(ce.dataset.orig||'#22d3ee')) body.color=ce.value;
+    const old=(cache.locations.find(l=>l.id===id)||{}).code;
+    if(code && code!==old && !await _confirmCodeChange({areaId:id,newCode:code})) return;
   }
   const res=await PATCH(`/locations/${id}`,body);
   if(res){await loadLocations();showToast('Gespeichert!','success');document.getElementById('loc-list').innerHTML=_renderLocList();}

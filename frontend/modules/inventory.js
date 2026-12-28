@@ -673,6 +673,8 @@
     const body = { name: $('a-name').value.trim(), code: $('a-code').value.trim().toUpperCase(), color: $('a-color').value };
     if (!body.name) { showToast('Name fehlt', 'error'); return; }
     if (!body.code && !editingAreaId) body.code = null;      // neu ohne Kürzel: der Server schlägt eines vor
+    const oldCode = editingAreaId ? (areaById(editingAreaId) || {}).code : null;
+    if (oldCode && body.code !== oldCode && !await _confirmCodeChange({ areaId: editingAreaId, newCode: body.code })) return;
     const r = editingAreaId ? await PATCH('/inventory/areas/' + editingAreaId, body) : await POST('/inventory/areas', body);
     if (r) { closeModal(); showToast('Gespeichert', 'success'); await refreshAll(); }
   }
@@ -708,6 +710,7 @@
     if (!body.area_id) { showToast('Bereich wählen', 'error'); return; }
     let r;
     if (editingFurnId) {
+      if (!await _confirmCodeChange({ furnitureId: editingFurnId, newAreaId: body.area_id })) return;
       r = await PATCH('/inventory/furniture/' + editingFurnId, body);
     } else {
       body.levels = parseInt($('f-levels').value || '0', 10);

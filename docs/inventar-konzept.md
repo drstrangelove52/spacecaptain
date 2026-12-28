@@ -316,6 +316,9 @@ Standard sind **vorgeschnittene A4-Bögen** (Avery Zweckform Typenschild-Etikett
   markiert werden sollen. Zurückgesetzt wird das Kennzeichen nur, wenn das Möbel-Etikett **und alle**
   Ebenen-Etiketten dieses Möbels gedruckt wurden (ändert sich ein Code, ändern sich alle). Ein später
   hinzugefügte Ebene setzt das Kennzeichen nicht; ihr Etikett wählt man von Hand.
+- **Rückfrage vor Code-Änderungen (Entscheid 2026-12-28):** Kürzel ändern (Struktur oder «⚙ Bereiche») und Möbel in einen anderen Bereich verschieben
+  verlangen immer eine Bestätigung (`_confirmCodeChange()` in `labmanager.html`), auch ohne gedruckt markierte Möbel,
+  weil Werkzeug- und einzeln gedruckte Etiketten kein Kennzeichen haben. QR-Codes auf Möbeln/Ebenen enthalten den Code und finden danach nichts mehr, Werkzeug-QR (`?item=`) bleiben gültig.
 - **Inhalt je Etikett (Möbel/Ebene):** QR-Code (führt zum Inhalt des Möbels/der Ebene), Code in
   Grossschrift (Schriftgrösse passt sich der Codelänge an), Name; Farbbalken des Bereichs.
 - **Werkzeug-Etiketten** (Etikettenart «Werkzeug»): **ein Etikett pro Stück**, z.B. «Lineal 30 cm», Menge 12 →
