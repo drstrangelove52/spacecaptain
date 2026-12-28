@@ -213,9 +213,6 @@
       <div class="inv-toolbar">
         <div class="search-wrap"><span class="search-icon">🔍</span>
           <input class="search-input" id="inv-plan-q" placeholder="Wo ist …? Werkzeug, Möbel oder Maschine markieren" oninput="Inv.planSearch()"></div>
-        <select class="filter-input" id="inv-plan-zoom" onchange="Inv.planZoom()" title="Zoom">
-          <option value="fit">Einpassen</option><option value="25">25 %</option><option value="50">50 %</option><option value="75">75 %</option>
-          <option value="100">100 %</option><option value="150">150 %</option><option value="200">200 %</option><option value="300">300 %</option></select>
         <span class="inv-dim inv-small" id="inv-plan-count"></span>
       </div>
       <div class="inv-plan-tools" id="inv-plan-tools">
@@ -1241,9 +1238,8 @@
     await attachBackgrounds(d);
     planData = d;
     if (!planCtl || !$('plan-canvas').contains(planCtl.el)) {
-      planCtl = InvPlan.mount($('plan-canvas'), d, { editable: isPower(), onChange: planChanged, onSelect: () => renderPlanSide(), onFloor: () => renderPlanSide(), onBackground: bgMoved, onMode: (m, n) => { planHint(m, n); renderPlanSide(); } });
+      planCtl = InvPlan.mount($('plan-canvas'), d, { editable: isPower(), zoomControls: true, fillHeight: true, onChange: planChanged, onSelect: () => renderPlanSide(), onFloor: () => renderPlanSide(), onBackground: bgMoved, onMode: (m, n) => { planHint(m, n); renderPlanSide(); } });
     } else planCtl.setData(d);
-    planZoom();
     renderPlanSide();
     if ($('plan-q').value.trim()) planSearch();
   }
@@ -1262,15 +1258,6 @@
       f.bgUrl = bgBlobs[key] || null;
     }
   }
-  function planZoom() {                                  // «Einpassen»: ganzer Plan im verfügbaren Platz; sonst Prozent der Breite
-    if (!planCtl) return;
-    const v = $('plan-zoom').value, r = planData && planData.room, wrap = planCtl.el.parentElement;
-    if (v === 'fit' && r && wrap) {
-      const w = wrap.clientWidth - 6, h = wrap.clientHeight - 6, ratio = (r.width_cm + 40) / (r.height_cm + 40);
-      planCtl.el.style.width = (w > 50 && h > 50 ? Math.floor(Math.min(w, h * ratio)) : 600) + 'px';
-    } else planCtl.el.style.width = v === 'fit' ? '100%' : v + '%';
-  }
-  window.addEventListener('resize', () => { if (planCtl && planCtl.el.isConnected && $('plan-zoom') && $('plan-zoom').value === 'fit') planZoom(); });
   // ── Rückgängig (Strg+Z): jede Änderung merkt sich, wie sie zurückzunehmen ist (Stand vor der Änderung) ──
   const undoStack = [];
   function undoPush(label, run) { undoStack.push({ label, run }); if (undoStack.length > 50) undoStack.shift(); updateUndoBtn(); }
@@ -1687,7 +1674,7 @@
     toggleOutdated, loadLabels, renderLabels, printLabels, printCalibration, setTemplate, offsetChanged, markPrinted, runImport,
     toggleLabel, setLabelCopies, toggleLevelsOf, selectBy, labelFor,
     debouncedLoadMachines, loadMachines, setMachinePlace, openMachines, formPlaceChanged, saveFormPlacement,
-    planSearch, planZoom, planDrag, planDrop, planAdd, planField, planRotate, planRemove, saveRoom, loadPlan,
+    planSearch, planDrag, planDrop, planAdd, planField, planRotate, planRemove, saveRoom, loadPlan,
     planUndo, bgCrop, bgCropReset, planToggle, planDrawToggle, planReset, bgUpload, roomWall, bgRotate, bgRotate90, bgMove, bgOpacity, bgWidth, bgScale, bgRemove, roomDraw, roomShape, doorFlip, floorAdd, floorRename, floorDelete, roomAdd, roomRename, roomLink, planMoveFloor,
     setLabelMode, debouncedToolLoad, toggleTool, setCopies, toolSelectAll, toolSelectNone, toolCopiesQty,
   };
