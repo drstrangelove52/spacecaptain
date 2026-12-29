@@ -60,7 +60,7 @@ def get_settings() -> Settings:
     return s
 
 
-APP_VERSION = "1.51"
+APP_VERSION = "1.52"
 
 import os as _os, zoneinfo as _zi
 
