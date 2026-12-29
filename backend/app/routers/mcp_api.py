@@ -626,13 +626,13 @@ async def mcp_list_topics(db: AsyncSession = Depends(get_db), _=Depends(require_
 @router.get("/plugs")
 async def mcp_list_plugs(db: AsyncSession = Depends(get_db), _=Depends(require_mcp)):
     """Plug-Pool mit zugewiesenen Maschinen."""
-    plugs = (await db.execute(select(Plug).order_by(Plug.label))).scalars().all()
+    plugs = (await db.execute(select(Plug).order_by(Plug.name))).scalars().all()
     machines_map = {m.plug_id: m.name for m in (await db.execute(select(Machine))).scalars().all() if m.plug_id}
     return [
         {
             "id":       p.id,
-            "label":    p.label,
-            "ip":       p.ip,
+            "label":    p.name,
+            "ip":       p.plug_ip,
             "type":     p.plug_type,
             "machine":  machines_map.get(p.id),
         }
@@ -1119,7 +1119,7 @@ async def mcp_test_plug(
         raise HTTPException(400, "action muss 'on' oder 'off' sein")
     proxy = SimpleNamespace(plug_type=plug.plug_type, plug_ip=plug.plug_ip, plug_token=plug.plug_token)
     ok, msg = await switch_plug(proxy, action)
-    return {"ok": ok, "plug": plug.label, "action": action, "message": msg}
+    return {"ok": ok, "plug": plug.name, "action": action, "message": msg}
 
 
 # ── Kategorien & Standorte ─────────────────────────────────────────────────────
