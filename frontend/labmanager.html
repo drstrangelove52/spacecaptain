@@ -1761,13 +1761,15 @@ sudo ./install-service.sh</pre>
               </div>
             </div>
             <div class="help-article">
-              <div class="help-article-title">QR-Code und NFC-Tag beschreiben</div>
+              <div class="help-article-title">QR-Schildchen drucken und NFC-Tag beschreiben</div>
               <div class="help-article-body">
-                Jede Maschine hat einen eindeutigen QR-Token. Den QR-Code drucken:
+                Jede Maschine hat einen eigenen QR-Code, der Gäste direkt zu dieser Maschine führt. Schildchen dafür drucken:
                 <ol>
-                  <li>Maschine in der Liste → QR-Icon</li>
-                  <li>QR-Code erscheint als Bild — rechtsklick → Bild speichern oder drucken</li>
+                  <li>Sidebar → <strong>Maschinen</strong> → «🏷️ QR-Schildchen» (vorgewählt sind die gerade angezeigten Maschinen), oder für eine einzelne Maschine «▦» → «🏷️ Schildchen drucken»</li>
+                  <li>Maschinen und Anzahl wählen, dann das Format: Klebebogen 63,5 × 33,9 mm (Avery L4773, L7912, J4773), Klebebogen 45,7 × 21,2 mm (Avery L4778, L6009) oder zum Ausschneiden (quer oder hoch)</li>
+                  <li>«Drucken» — im Druckdialog Papier A4, Skalierung 100 %, Kopf- und Fusszeilen aus</li>
                 </ol>
+                Die Farbe kommt vom Bereich der Maschine. Vor dem ersten Druck auf Klebebogen den «📐 Testbogen» auf normales Papier drucken und mit dem Bogen vergleichen; sitzt er nicht genau, den Versatz einstellen (gilt je Bogenformat; der Versatz des kleinen Bogens gilt auch für die Etiketten im Inventar). Die L6009 sind silbern und für Schwarz-Weiss-Laserdrucker gedacht, für farbige Schildchen weisse Folie nehmen. Nach «QR neu generieren» muss das Schildchen neu gedruckt werden.<br><br>
                 NFC-Tag beschreiben:
                 <ol>
                   <li>NFC-Writer mit SpaceCaptain verbunden und bereit (LED blinkt blau)</li>
@@ -2901,6 +2903,7 @@ sudo ./install-service.sh</pre>
         <button class="btn btn-ghost btn-sm" title="URL kopieren" onclick="_copyQrUrl()" style="flex-shrink:0;padding:3px 8px">📋</button>
       </div>
       <div style="display:flex;gap:8px;justify-content:center;flex-wrap:wrap">
+        <button class="btn btn-primary btn-sm" onclick="closeQRModal();openMachineLabels([selectedMachineIdForQR])">🏷️ Schildchen drucken</button>
         <button class="btn btn-ghost btn-sm" onclick="writeNfcTagModal()" id="nfc-modal-btn">📡 NFC beschreiben</button>
         <button class="btn btn-danger btn-sm" title="Generiert einen neuen QR-Code (alter Code wird ungültig)" onclick="regenMachineQRModal()">↺ QR neu generieren</button>
       </div>
@@ -3029,7 +3032,7 @@ const pageActions={
   inventory:()=>`<button class="help-ctx-btn" onclick="navigateToHelp('inventory')" title="Hilfe zu Inventar">? Hilfe</button>`,
   guests:()=>`<button class="help-ctx-btn" onclick="navigateToHelp('guests')" title="Hilfe zu Gästeverwaltung">? Hilfe</button> <button class="btn btn-primary" onclick="showAddGuest()">+ Gast hinzufügen</button>`,
   labmanager:()=>`<button class="help-ctx-btn" onclick="navigateToHelp('start')" title="Hilfe">? Hilfe</button>${_isAdmin()?` <button class="btn btn-primary" onclick="showAddLM()">+ Lab Manager hinzufügen</button>`:''}`,
-  machines:()=>`<button class="help-ctx-btn" onclick="navigateToHelp('machines')" title="Hilfe zu Maschinen">? Hilfe</button> <button class="btn btn-ghost btn-sm" onclick="exportMachinesCsv()">↓ CSV</button>${_isPowerPlus()?` <button class="btn btn-ghost btn-sm" onclick="triggerCsvImport()">↑ CSV</button> <input type="file" id="csv-import-input" accept=".csv" style="display:none" onchange="handleCsvImport(event)">`:''} <button class="btn btn-ghost btn-sm" onclick="showInventoryExportModal()">📋 Inventarliste</button>${_isPowerPlus()?`${_inventoryOn?'':' <button class="btn btn-ghost btn-sm" onclick="showCategoriesModal()">⚙ Kategorien</button>'} <button class="btn btn-ghost btn-sm" onclick="showLocationsModal()">⚙ ${_locWord(true)}</button> <button class="btn btn-ghost btn-sm" onclick="showOwnersModal()">⚙ Eigentümer</button> <button class="btn btn-primary" onclick="showAddMachine()">+ Maschine hinzufügen</button>`:''}`,
+  machines:()=>`<button class="help-ctx-btn" onclick="navigateToHelp('machines')" title="Hilfe zu Maschinen">? Hilfe</button> <button class="btn btn-ghost btn-sm" onclick="exportMachinesCsv()">↓ CSV</button>${_isPowerPlus()?` <button class="btn btn-ghost btn-sm" onclick="triggerCsvImport()">↑ CSV</button> <input type="file" id="csv-import-input" accept=".csv" style="display:none" onchange="handleCsvImport(event)">`:''} <button class="btn btn-ghost btn-sm" onclick="showInventoryExportModal()">📋 Inventarliste</button> <button class="btn btn-ghost btn-sm" onclick="openMachineLabels(_machineVisibleIds)" title="QR-Schildchen für die angezeigten Maschinen drucken">🏷️ QR-Schildchen</button>${_isPowerPlus()?`${_inventoryOn?'':' <button class="btn btn-ghost btn-sm" onclick="showCategoriesModal()">⚙ Kategorien</button>'} <button class="btn btn-ghost btn-sm" onclick="showLocationsModal()">⚙ ${_locWord(true)}</button> <button class="btn btn-ghost btn-sm" onclick="showOwnersModal()">⚙ Eigentümer</button> <button class="btn btn-primary" onclick="showAddMachine()">+ Maschine hinzufügen</button>`:''}`,
   plugs:()=>`<button class="help-ctx-btn" onclick="navigateToHelp('plugs')" title="Hilfe zu Plug-Pool">? Hilfe</button> <button class="btn btn-ghost" id="plug-status-refresh-btn" onclick="loadPlugLiveStatus()">🔄 Status aktualisieren</button>${_isPowerPlus()?` <button class="btn btn-ghost" onclick="showDiscoverModal()">🔍 Geräte suchen</button> <button class="btn btn-primary" onclick="showAddPlug()">+ Plug hinzufügen</button>`:''}`,
   batteries:()=>`${_isPowerPlus()?`<button class="btn btn-primary" onclick="showAddBattery()">+ Akku hinzufügen</button>`:''}`,
   automations:()=>`<button class="help-ctx-btn" onclick="navigateToHelp('automations')" title="Hilfe zu Automationen">? Hilfe</button>${_isPowerPlus()?` <button class="btn btn-primary" onclick="showAddRule()">+ Neue Regel</button>`:''}`,
@@ -4619,6 +4622,7 @@ async function confirmCsvImport(){
   }catch(e){showToast('Import fehlgeschlagen: '+(e.message||e),'error');}
 }
 
+let _machineVisibleIds=null;                                  // nach Suche/Filter angezeigte Maschinen (Vorauswahl der QR-Schildchen)
 function filterMachines() {
   const q=(document.getElementById('machine-search')?.value||'').toLowerCase();
   const cat=document.getElementById('machine-filter-cat')?.value||'';
@@ -4632,6 +4636,7 @@ function filterMachines() {
     else if (statusF && statusF!=='inuse' && m.status!==statusF) return false;
     return true;
   });
+  _machineVisibleIds=filtered.map(m=>m.id);
   const countEl=document.getElementById('machine-filter-count');
   if (countEl) countEl.textContent=(q||cat||loc||statusF)?`${filtered.length} von ${cache.machines.length} Maschinen`:'' ;
   const sorted=[...filtered];
@@ -5556,6 +5561,11 @@ async function openQRModal(machineId) {
 
 function closeQRModal() {
   document.getElementById('modal-qr-overlay').style.display = 'none';
+}
+
+// QR-Schildchen für Maschinen (modules/machine-labels.js); ids = vorausgewählte Maschinen
+function openMachineLabels(ids) {
+  LabModules.load('machine-labels').then(d=>d.open(ids)).catch(e=>{ console.error(e); showToast('QR-Schildchen konnten nicht geladen werden','error'); });
 }
 
 function _copyQrUrl() {

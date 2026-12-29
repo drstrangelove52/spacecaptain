@@ -22,7 +22,7 @@ Alle Services laufen in Docker Compose. Die Konfiguration erfolgt via `.env`.
 - JWT-Auth für Manager/Admins, eigenes Token-System für Gäste
 
 **Frontend:**
-- Eine einzige `labmanager.html` — kein Build-Schritt, kein Framework. Ausnahme: grosse, optionale Bereiche leben als nachladbares Modul unter `frontend/modules/` (bisher nur `inventory.js`, geladen über `LabModules.load/register/show` in der HTML-Datei, Namensraum `Inv`, CSS-Präfix `inv-`; Cache-Busting über `?v=<Build-Nummer>`)
+- Eine einzige `labmanager.html` — kein Build-Schritt, kein Framework. Ausnahme: grosse, optionale Bereiche leben als nachladbares Modul unter `frontend/modules/` (`inventory.js`, `machine-labels.js`, geladen über `LabModules.load/register/show` in der HTML-Datei, Namensraum `Inv`, CSS-Präfix `inv-`; Cache-Busting über `?v=<Build-Nummer>`)
 - `GET/POST/PATCH/DELETE`-Wrapper: `api()`, `GET()`, `POST()`, `PATCH()`, `DELETE()` in der HTML-Datei
 - `DELETE()` unterstützt optionalen Body: `DELETE(path, body)`
 - `downloadBackupFile()` nutzt eigenen `fetch`-Aufruf (braucht Blob-Handling, nicht JSON)
@@ -54,6 +54,7 @@ backend/app/
 frontend/
   labmanager.html            — Komplette Admin-UI (single file, kein Framework)
   modules/inventory.js       — Inventar-Modul der Admin-UI (lazy geladen)
+  modules/machine-labels.js  — QR-Schildchen für Maschinen (Dialog, lazy geladen, unabhängig vom Inventar; Bogen 63,5 × 33,9 mm und 45,7 × 21,2 mm, Raster und Versatz des kleinen Bogens gemeinsam mit den Inventar-Etiketten)
   inventory-plan.js          — Bauplan-Renderer/-Editor (SVG), von modules/inventory.js und inventar.html geladen
   inventar.html              — Gäste-Seite «Wo ist …?» mit Login (Ziel der QR-Codes auf Möbeln/Werkzeug)
   index.html                 — Gäste-App

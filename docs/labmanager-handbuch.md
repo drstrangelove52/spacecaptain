@@ -381,14 +381,13 @@ Unter **QR-System** werden die QR-Codes für Maschinen erstellt und verwaltet.
 
 ### Maschinen-QR ausdrucken
 
-1. Maschine aus der Dropdown-Liste auswählen
-2. **QR-Code anzeigen** klicken
-3. Es erscheint ein QR-Code-Bild
+1. **Maschinen** → **🏷️ QR-Schildchen** (vorgewählt sind die gerade angezeigten Maschinen); für eine einzelne Maschine **▦** → **🏷️ Schildchen drucken**
+2. Maschinen und Anzahl wählen
+3. Format wählen: Klebebogen 63,5 × 33,9 mm (Avery L4773, L7912 oder J4773), Klebebogen 45,7 × 21,2 mm (Avery L4778 oder L6009; L6009 ist silbern und für Schwarz-Weiss-Laserdrucker gedacht) oder zum Ausschneiden, quer (60 × 30 mm) oder hoch (45 × 62 mm)
+4. **Drucken**: im Druckdialog Papier A4, Skalierung 100 %, Kopf- und Fusszeilen aus
+5. Schildchen gut sichtbar an der Maschine anbringen
 
-<!-- SCREENSHOT: QR-Code Anzeige -->
-
-4. Bild per Rechtsklick speichern oder direkt drucken
-5. QR-Code gut sichtbar an der Maschine anbringen
+Auf dem Schildchen stehen Name, Hersteller und Modell sowie ein frei wählbarer Text; die Farbe kommt vom Bereich der Maschine. Vor dem ersten Druck auf einen Klebebogen den **📐 Testbogen** auf normales Papier drucken und vergleichen, Abweichungen über den Versatz korrigieren (gilt je Bogenformat; der Versatz des kleinen Bogens gilt auch für die Etiketten im Inventar).
 
 > **Hinweis:** Der QR-Code enthält die URL `https://ihr-server/?m={maschinentoken}`. Nach einem QR-Token-Reset muss der Code neu ausgedruckt werden.
 
