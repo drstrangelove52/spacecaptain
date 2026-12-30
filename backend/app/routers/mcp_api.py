@@ -28,6 +28,11 @@ async def require_mcp(
         raise HTTPException(403, "Ungültiger MCP-Key")
 
 
+async def _mcp_user_id(db: AsyncSession) -> int | None:
+    """Lab Manager, unter dem MCP-Aktionen laufen (Einstellungen → Claude MCP); erscheint im Log als «Ausgeführt von»."""
+    return (await get_system_settings(db)).mcp_user_id
+
+
 @router.get("/bootstrap-token")
 async def mcp_bootstrap_token(db: AsyncSession = Depends(get_db)):
     """Intern: MCP-Server lädt Token beim Start. Nur aus Docker-internem Netz erreichbar."""
@@ -129,9 +134,9 @@ async def mcp_set_room(payload: dict, db: AsyncSession = Depends(get_db), _=Depe
     from app.services.room import open_room, close_room
     open_val = bool(payload.get("open", False))
     if open_val:
-        await open_room(db, user_id=None)
+        await open_room(db, user_id=await _mcp_user_id(db))
     else:
-        await close_room(db, user_id=None)
+        await close_room(db, user_id=await _mcp_user_id(db))
     return {"room_open": open_val, "ok": True}
 
 
@@ -345,13 +350,18 @@ async def mcp_log_maintenance(payload: dict, db: AsyncSession = Depends(get_db),
     await log_svc.log(
         db, LogType.maintenance_done,
         f"Wartung dokumentiert (MCP): «{record_name}» an {machine.name} — {machine.total_hours:.1f} h",
-        machine_id=machine.id,
+        machine_id=machine.id, user_id=sys.mcp_user_id,
         meta={"interval_id": iv.id if iv else None, "notes": notes},
     )
     return {"ok": True, "record_id": record.id, "machine": machine.name, "interval": record_name}
 
 
 # ── Gäste ──────────────────────────────────────────────────────────────────────
+
+def _guest_blocked(g: Guest) -> bool:
+    """Gesperrt = deaktiviert, ohne noch auf die Freischaltung zu warten (Guest hat kein eigenes Sperrfeld)."""
+    return not g.is_active and not g.pending_approval
+
 
 @router.get("/guests")
 async def mcp_list_guests(db: AsyncSession = Depends(get_db), _=Depends(require_mcp)):
@@ -364,7 +374,7 @@ async def mcp_list_guests(db: AsyncSession = Depends(get_db), _=Depends(require_
             "username":         g.username,
             "email":            g.email,
             "is_active":        g.is_active,
-            "is_blocked":       g.is_blocked,
+            "is_blocked":       _guest_blocked(g),
             "pending_approval": g.pending_approval,
             "created_at":       g.created_at.isoformat(),
         }
@@ -377,13 +387,22 @@ async def mcp_set_guest_blocked(
     guest_id: int, payload: dict,
     db: AsyncSession = Depends(get_db), _=Depends(require_mcp),
 ):
-    """Gast sperren (blocked=True) oder entsperren (blocked=False)."""
+    """Gast sperren (blocked=True) oder entsperren (blocked=False). Entspricht im UI dem Status inaktiv/aktiv."""
+    from app.models import LogType
+    from app.services import logger as log_svc
     guest = (await db.execute(select(Guest).where(Guest.id == guest_id))).scalar_one_or_none()
     if not guest:
         raise HTTPException(404, "Gast nicht gefunden")
-    guest.is_blocked = bool(payload.get("blocked", True))
+    # Entsperren würde sonst die Freischaltung umgehen
+    if guest.pending_approval:
+        raise HTTPException(409, "Gast wartet noch auf die Freischaltung")
+    blocked = bool(payload.get("blocked", True))
+    guest.is_active = not blocked
     await db.commit()
-    return {"ok": True, "guest": guest.name, "is_blocked": guest.is_blocked}
+    await log_svc.log(db, LogType.guest_updated,
+        f"Gast {guest.name} {'gesperrt' if blocked else 'entsperrt'} (MCP)",
+        guest_id=guest.id, user_id=await _mcp_user_id(db), meta={"changed": ["is_active"]})
+    return {"ok": True, "guest": guest.name, "is_blocked": _guest_blocked(guest)}
 
 
 @router.get("/guests/{guest_id}/permissions")
@@ -430,25 +449,32 @@ async def mcp_set_permission(
         raise HTTPException(404, "Maschine nicht gefunden")
 
     grant = bool(payload.get("grant", True))
+    user_id = await _mcp_user_id(db)
     perm  = (await db.execute(
         select(Permission).where(Permission.guest_id == guest_id, Permission.machine_id == machine_id)
     )).scalar_one_or_none()
 
     if grant:
         if not perm:
-            perm = Permission(guest_id=guest_id, machine_id=machine_id, is_blocked=False)
+            perm = Permission(guest_id=guest_id, machine_id=machine_id, granted_by=user_id, is_blocked=False)
             db.add(perm)
         else:
             perm.is_blocked = False
         await log_svc.log(db, LogType.permission_granted,
             f"Berechtigung vergeben (MCP): {guest.name} → {machine.name}",
-            guest_id=guest_id, machine_id=machine_id)
+            guest_id=guest_id, machine_id=machine_id, user_id=user_id)
     else:
-        if perm:
+        if not machine.training_required:
+            # Offene Maschine: ohne Eintrag hätte der Gast weiterhin Zugang, daher explizit sperren (wie im UI)
+            if perm:
+                perm.is_blocked = True
+            else:
+                db.add(Permission(guest_id=guest_id, machine_id=machine_id, granted_by=user_id, is_blocked=True))
+        elif perm:
             await db.delete(perm)
         await log_svc.log(db, LogType.permission_revoked,
             f"Berechtigung entzogen (MCP): {guest.name} → {machine.name}",
-            guest_id=guest_id, machine_id=machine_id)
+            guest_id=guest_id, machine_id=machine_id, user_id=user_id)
 
     await db.commit()
     return {"ok": True, "guest": guest.name, "machine": machine.name, "granted": grant}
@@ -730,8 +756,8 @@ async def mcp_get_stats(db: AsyncSession = Depends(get_db), _=Depends(require_mc
     """Nutzungsstatistiken: Maschinen, Gäste, Sessions."""
     from sqlalchemy import desc
     total_guests   = (await db.scalar(select(func.count()).select_from(Guest))) or 0
-    active_guests  = (await db.scalar(select(func.count()).where(Guest.is_active == True, Guest.is_blocked == False, Guest.pending_approval == False))) or 0
-    blocked_guests = (await db.scalar(select(func.count()).where(Guest.is_blocked == True))) or 0
+    active_guests  = (await db.scalar(select(func.count()).where(Guest.is_active == True, Guest.pending_approval == False))) or 0
+    blocked_guests = (await db.scalar(select(func.count()).where(Guest.is_active == False, Guest.pending_approval == False))) or 0
     pending_guests = (await db.scalar(select(func.count()).where(Guest.pending_approval == True))) or 0
     total_machines = (await db.scalar(select(func.count()).select_from(Machine))) or 0
     online_machines = (await db.scalar(select(func.count()).where(Machine.status == "online"))) or 0
@@ -994,7 +1020,7 @@ async def mcp_list_users(db: AsyncSession = Depends(get_db), _=Depends(require_m
     """Alle Lab-Manager-Konten."""
     users = (await db.execute(select(User).order_by(User.name))).scalars().all()
     return [
-        {"id": u.id, "name": u.name, "username": u.username, "email": u.email, "role": u.role}
+        {"id": u.id, "name": u.name, "email": u.email, "role": u.role, "is_active": u.is_active}
         for u in users
     ]
 
@@ -1198,7 +1224,7 @@ async def mcp_get_guest(
         "username":         guest.username,
         "email":            guest.email,
         "is_active":        guest.is_active,
-        "is_blocked":       guest.is_blocked,
+        "is_blocked":       _guest_blocked(guest),
         "pending_approval": guest.pending_approval,
         "created_at":       guest.created_at.isoformat(),
         "permissions": [
