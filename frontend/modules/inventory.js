@@ -496,7 +496,7 @@
     const raw = L('code').value.trim().toUpperCase();
     if (!raw) { fillLocSelects({}); return; }
     const m = raw.match(/^([A-Z0-9]{3})(?:-M(\d{1,3}))?(?:-E(\d{1,3}))?(?:-P(\d{1,3}))?$/);
-    const fail = (msg) => { showToast(esc(msg), 'error'); syncCodeField(); };
+    const fail = (msg) => { showToast(msg, 'error'); syncCodeField(); };
     if (!m) return fail('Ungültiger Code (Beispiel: ELE-M02-E03-P04)');
     const a = tree.find(x => x.code === m[1]); if (!a) return fail(`Bereich «${m[1]}» nicht gefunden`);
     const f = a.furniture.find(x => x.number === +(m[2] || 0)); if (!f) return fail(`${m[1]}-M${pad2(+m[2])} gibt es nicht`);
@@ -768,7 +768,7 @@
       r = await POST('/inventory/furniture', body);
       if (r) openAreas.add(body.area_id);
     }
-    if (r) { closeModal(); showToast(editingFurnId ? 'Gespeichert' : `Angelegt: ${esc(r.code)}`, 'success'); await refreshAll(); }
+    if (r) { closeModal(); showToast(editingFurnId ? 'Gespeichert' : `Angelegt: ${r.code}`, 'success'); await refreshAll(); }
   }
   async function deleteFurn(id, code) {
     if (!confirm(`Möbel ${code} samt Ebenen und Positionen löschen? (Nur möglich, wenn kein Werkzeug darin liegt.)`)) return;
@@ -1195,10 +1195,10 @@
       else if (hit && f.outdated) partial.push(f.code);
     }
     if (done.length && await POST('/inventory/furniture/printed', { furniture_ids: done })) {
-      showToast(`${done.length} Möbel als gedruckt markiert` + (partial.length ? ` · ${esc(partial.join(', '))}: nicht komplett gedruckt, bleiben markiert` : ''), partial.length ? 'warn' : 'success');
+      showToast(`${done.length} Möbel als gedruckt markiert` + (partial.length ? ` · ${partial.join(', ')}: nicht komplett gedruckt, bleiben markiert` : ''), partial.length ? 'warn' : 'success');
       await refreshAll(); await loadLabels();
     } else if (!done.length) {
-      showToast(partial.length ? `Nicht komplett gedruckt (${esc(partial.join(', '))}): Möbel- und alle Ebenen-Etiketten wählen` : 'Keine «neu/veraltet»-Möbel in der Auswahl', 'warn');
+      showToast(partial.length ? `Nicht komplett gedruckt (${partial.join(', ')}): Möbel- und alle Ebenen-Etiketten wählen` : 'Keine «neu/veraltet»-Möbel in der Auswahl', 'warn');
     }
   }
 
@@ -1693,7 +1693,7 @@
     box.style.display = 'block';
     box.innerHTML = '🏭 <b>Maschinen:</b> ' +
       r.slice(0, 6).map(m => `<span style="white-space:nowrap"><b>${esc(m.name)}</b> <span class="inv-dim">· ${esc(m.path || 'kein Bereich')}</span></span>`).join(' &nbsp;·&nbsp; ') +
-      (r.length > 6 ? ` … +${r.length - 6}` : '') + ` · <a href="#" onclick="Inv.openMachines(decodeURIComponent('${encodeURIComponent(q)}'));return false">in «Maschinen» zeigen</a>`;
+      (r.length > 6 ? ` … +${r.length - 6}` : '') + ` · <a href="#" onclick="Inv.openMachines(decodeURIComponent('${encodeURIComponent(q).replace(/'/g, '%27')}'));return false">in «Maschinen» zeigen</a>`;
   }
   function openMachines(q) { $('m-q').value = q; showTab('machines'); }
 

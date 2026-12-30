@@ -149,7 +149,7 @@
 const API = '/api';
 function escHtml(s) {
   if (s == null) return '';
-  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
 const machineIcons = {Laser:'⚡',CNC:'⚙','3D-Druck':'🖨',Holz:'🪚',Metall:'🔩',Elektronik:'🔌',Textil:'🧵',Sonstiges:'🔧'};
 
@@ -291,7 +291,7 @@ function buildMachineCard(m) {
   } else if (inUse) {
     const dur = m.session_duration_min != null ? formatDur(m.session_duration_min) : '';
     const watt = m.power_w != null ? `${Math.round(m.power_w)} W` : '';
-    statusHtml = `<div class="card-status"><div class="dot dot-on"></div><div><div class="status-text status-user">◉ ${m.current_guest_name || 'In Benutzung'}</div>${dur ? `<div class="card-dur">${dur}</div>` : ''}</div>${watt ? `<div class="card-watt">${watt}</div>` : ''}</div>`;
+    statusHtml = `<div class="card-status"><div class="dot dot-on"></div><div><div class="status-text status-user">◉ ${escHtml(m.current_guest_name || 'In Benutzung')}</div>${dur ? `<div class="card-dur">${dur}</div>` : ''}</div>${watt ? `<div class="card-watt">${watt}</div>` : ''}</div>`;
   } else {
     statusHtml = `<div class="card-status"><div class="dot dot-off"></div><div class="status-text status-avail">● VERFÜGBAR</div></div>`;
   }
@@ -302,7 +302,7 @@ function buildMachineCard(m) {
     const items = q.map((entry, i) => `
       <div class="queue-item">
         <div class="queue-pos">${i+1}.</div>
-        <div class="queue-name">${entry.guest_display}</div>
+        <div class="queue-name">${escHtml(entry.guest_display)}</div>
         ${entry.status === 'notified' ? '<div class="queue-badge">BEREIT</div>' : ''}
       </div>`).join('');
     queueHtml = `<div class="queue-section"><div class="queue-title">WARTELISTE // ${q.length} WARTEND</div>${items}</div>`;
@@ -312,8 +312,8 @@ function buildMachineCard(m) {
     <div class="card-top">
       <div class="card-icon">${icon}</div>
       <div class="card-info">
-        <div class="card-name">${m.name}</div>
-        ${m.location && m.location !== '—' ? `<div class="card-cat">${m.location}</div>` : ''}
+        <div class="card-name">${escHtml(m.name)}</div>
+        ${m.location && m.location !== '—' ? `<div class="card-cat">${escHtml(m.location)}</div>` : ''}
       </div>
     </div>
     ${statusHtml}

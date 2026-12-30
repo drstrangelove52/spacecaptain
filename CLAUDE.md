@@ -411,6 +411,7 @@ Der Token lebt ausschliesslich in der DB (`system_settings.mcp_api_token`) und w
 
 ## Was vermeiden
 
+- Texte aus Daten ohne `escHtml()` in `innerHTML` einsetzen (Stored XSS: Gäste registrieren sich ohne Login, das Lab-Manager-JWT liegt in `localStorage`). In Inline-Handlern reicht `escHtml()` **nicht** (Entities werden vor dem JS dekodiert): dort nur die ID übergeben und den Namen aus `cache` lesen, bei Texten ohne ID `data-*="${escHtml(x)}"` + `this.dataset.*`. `showToast()` maskiert selbst — Aufrufer übergeben Klartext, `_catIcon()` liefert bereits maskiertes HTML
 - `--reload` ohne `--reload-dir /app/app` — WatchFiles überwacht sonst `/app/backups` und löst bei jedem neuen Backup-File einen Reload aus
 - Statischen Hostnamen in nginx `proxy_pass` ohne `resolver` + Variable — nginx cached die DNS-Auflösung sonst für die Lebensdauer des Worker-Prozesses, ein Container-Rebuild des Ziels führt zu 502 "Connection refused" bis nginx neu startet (siehe Abschnitt oben)
 - Imports aus `backup.py` auf Modulebene in `backup_service.py` — zirkulärer Import

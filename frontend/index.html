@@ -393,7 +393,7 @@ const API = '/api';
 const machineIcons = {Laser:'⚡',CNC:'⚙','3D-Druck':'🖨',Holz:'🪚',Metall:'🔩',Elektronik:'🔌',Textil:'🧵',Sonstiges:'🔧'};
 function escHtml(s) {
   if (s == null) return '';
-  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
 }
 
 let S = {
@@ -442,7 +442,7 @@ function showToast(msg, type='info') {
   const c = document.getElementById('toasts');
   const el = document.createElement('div');
   el.className = `toast ${type}`;
-  el.innerHTML = `<span>${{success:'✓',error:'✗',warn:'⚠',info:'ℹ'}[type]||'ℹ'}</span> ${msg}`;
+  el.innerHTML = `<span>${{success:'✓',error:'✗',warn:'⚠',info:'ℹ'}[type]||'ℹ'}</span> ${escHtml(msg)}`;
   c.appendChild(el);
   setTimeout(() => { el.style.opacity='0'; el.style.transform='translateX(100%)'; el.style.transition='.3s'; setTimeout(()=>el.remove(),300); }, 2500);
 }
@@ -547,7 +547,7 @@ function _selfShowLoginLink(loginToken) {
         ⚠ Dieser Link wird nur einmal angezeigt. Bitte kopieren oder als Lesezeichen speichern.
       </div>
       <div style="display:flex;gap:8px;align-items:center;margin-bottom:16px">
-        <input id="self-lt-url" value="${url}" readonly style="flex:1;font-family:var(--mono);font-size:11px;background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:8px;color:var(--text)">
+        <input id="self-lt-url" value="${escHtml(url)}" readonly style="flex:1;font-family:var(--mono);font-size:11px;background:var(--surface2);border:1px solid var(--border);border-radius:6px;padding:8px;color:var(--text)">
         <button onclick="copyLoginUrl(this)" title="Link kopieren" style="padding:8px 12px;background:transparent;border:1px solid var(--border);border-radius:6px;cursor:pointer;font-size:16px">📋</button>
       </div>
       <button onclick="this.closest('[style*=fixed]').remove()" style="width:100%;padding:10px;background:var(--accent);border:none;border-radius:8px;cursor:pointer;font-weight:700;color:var(--on-accent);font-size:14px">Verstanden</button>
@@ -605,7 +605,7 @@ function renderMachineCard(containerId, m) {
     sessionInfo = `
       <div style="margin-top:12px;padding-top:10px;border-top:1px solid var(--border)">
         <table>
-          <tr><td ${tdL}>GAST</td><td ${tdR}>${m.current_guest_name}</td></tr>
+          <tr><td ${tdL}>GAST</td><td ${tdR}>${escHtml(m.current_guest_name)}</td></tr>
           <tr><td ${tdL}>LAUFZEIT</td><td ${tdR}>${dur}</td></tr>
           ${m.plug_supported ? `<tr><td ${tdL}>STROM</td><td ${tdR}>${power}</td></tr>` : ''}
         </table>
@@ -625,12 +625,12 @@ function renderMachineCard(containerId, m) {
   const adapterOffline = m.plug_supported && m.plug_error === 'unreachable';
   document.getElementById(containerId).innerHTML = `
     <div class="machine-icon">${icon}</div>
-    <div class="machine-name">${m.name}</div>
-    <div class="machine-meta">${m.category}${m.location && m.location !== '—' ? ' // ' + m.location : ''}</div>
+    <div class="machine-name">${escHtml(m.name)}</div>
+    <div class="machine-meta">${escHtml(m.category)}${escHtml(m.location && m.location !== '—' ? ' // ' + m.location : '')}</div>
     ${m.comment ? `<div class="machine-comment">⚠ ${escHtml(m.comment)}</div>` : ''}
     ${adapterOffline ? `<div class="machine-comment">⚠ Adapter nicht erreichbar — bitte an den Lab Manager wenden</div>` : ''}
-    <div class="machine-status-row"><span class="status-badge ${sc}">${sl}</span>${plug}</div>
-    ${m.doc_url ? `<div style="margin-top:12px"><a href="${escHtml(m.doc_url)}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--accent2);text-decoration:none">📄 Dokumentation</a></div>` : ''}
+    <div class="machine-status-row"><span class="status-badge ${sc}">${escHtml(sl)}</span>${plug}</div>
+    ${/^https?:\/\//i.test(m.doc_url || '') ? `<div style="margin-top:12px"><a href="${escHtml(m.doc_url)}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--accent2);text-decoration:none">📄 Dokumentation</a></div>` : ''}
     ${sessionInfo}`;
 }
 
@@ -643,11 +643,11 @@ function renderLoginPreview(m) {
     <div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px;display:flex;align-items:center;gap:14px">
       <div style="font-size:28px">${icon}</div>
       <div style="flex:1">
-        <div style="font-family:var(--display);font-size:18px;font-weight:700">${m.name}</div>
-        <div style="font-family:var(--mono);font-size:10px;color:var(--text-dim);margin-top:2px">${m.category}</div>
+        <div style="font-family:var(--display);font-size:18px;font-weight:700">${escHtml(m.name)}</div>
+        <div style="font-family:var(--mono);font-size:10px;color:var(--text-dim);margin-top:2px">${escHtml(m.category)}</div>
         ${m.comment ? `<div style="font-size:12px;color:var(--accent);margin-top:4px">⚠ ${escHtml(m.comment)}</div>` : ''}
       </div>
-      <span class="status-badge ${sc}">${sl}</span>
+      <span class="status-badge ${sc}">${escHtml(sl)}</span>
     </div>`;
 }
 
@@ -1127,7 +1127,7 @@ function _updateActiveMachineBanner() {
   banner.style.display = 'block';
   banner.innerHTML = list.map((entry, i) => {
     const icon = machineIcons[entry.category] || '🔧';
-    return `<button onclick="resumeControlScreen('${escHtml(entry.token)}')" style="width:100%;background:color-mix(in srgb,var(--success) 10%,transparent);border:2px solid color-mix(in srgb,var(--success) 45%,transparent);border-radius:12px;padding:16px 20px;display:flex;align-items:center;gap:14px;cursor:pointer;text-align:left${i>0?';margin-top:8px':''}">
+    return `<button data-token="${escHtml(entry.token)}" onclick="resumeControlScreen(this.dataset.token)" style="width:100%;background:color-mix(in srgb,var(--success) 10%,transparent);border:2px solid color-mix(in srgb,var(--success) 45%,transparent);border-radius:12px;padding:16px 20px;display:flex;align-items:center;gap:14px;cursor:pointer;text-align:left${i>0?';margin-top:8px':''}">
       <div style="font-size:28px">${icon}</div>
       <div style="flex:1">
         <div style="font-family:var(--mono);font-size:10px;color:var(--success);letter-spacing:2px;margin-bottom:3px">⚡ LÄUFT</div>
@@ -1197,8 +1197,8 @@ async function showGuestDashboard() {
       <div style="display:flex;align-items:center;gap:14px">
         <div style="font-size:24px;flex-shrink:0">${icon}</div>
         <div style="flex:1">
-          <div style="font-family:var(--display);font-size:16px;font-weight:700">${m.name}</div>
-          <div style="font-family:var(--mono);font-size:10px;color:var(--text-dim);margin-bottom:4px">${m.location&&m.location!=='—'?m.location:''}</div>
+          <div style="font-family:var(--display);font-size:16px;font-weight:700">${escHtml(m.name)}</div>
+          <div style="font-family:var(--mono);font-size:10px;color:var(--text-dim);margin-bottom:4px">${escHtml(m.location&&m.location!=='—'?m.location:'')}</div>
           ${statusHtml}
         </div>
       </div>
