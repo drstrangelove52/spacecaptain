@@ -17,6 +17,16 @@ log = logging.getLogger(__name__)
 # Wird vom idle_watcher befüllt und von der API gelesen
 idle_since_global: dict[int, datetime] = {}
 
+# session_source einer Session, die durch externes Einschalten (Taste am Stecker) entstand
+EXTERNAL_SOURCE = "external"
+
+
+async def external_session_machine_ids(db: AsyncSession) -> set[int]:
+    """Maschinen, deren laufende Session durch externes Einschalten entstand (keiner Person zugeordnet)."""
+    res = await db.execute(select(MachineSession.machine_id).where(
+        MachineSession.ended_at.is_(None), MachineSession.session_source == EXTERNAL_SOURCE))
+    return set(res.scalars().all())
+
 
 async def start_session(db: AsyncSession, machine: Machine, guest_id: int) -> MachineSession:
     """Startet eine neue Nutzungssession. Schreibt direkt per UPDATE in die DB."""
@@ -214,94 +224,3 @@ async def queue_watcher(app):
                 await expire_stale_notifications(db, sys_settings.queue_reservation_minutes)
         except Exception as e:
             log.error(f"Queue-Watcher Fehler: {e}")
-
-
-async def plug_watcher(app):
-    """
-    Pollt den echten Schaltzustand jeder Maschine gemäss plug_poll_interval_sec.
-    Erkennt externes EIN/AUS (z.B. direkt am myStrom-Taster) und
-    startet/beendet Sessions automatisch.
-    """
-    from app.database import AsyncSessionLocal
-
-    # {machine_id: letzter bekannter Zustand (True=on, False=off, None=unbekannt)}
-    last_state: dict[int, bool | None] = {}
-    # {machine_id: Zeitpunkt des letzten Polls}
-    last_poll: dict[int, datetime] = {}
-
-    while True:
-        await asyncio.sleep(10)  # Prüf-Loop alle 10s — entscheidet pro Maschine ob Poll fällig
-        try:
-            async with AsyncSessionLocal() as db:
-                result = await db.execute(
-                    select(Machine).where(
-                        Machine.status == "online",
-                        Machine.plug_type != "none",
-                        Machine.plug_ip != None,
-                    )
-                )
-                machines = result.scalars().all()
-
-                now = datetime.utcnow()
-                for m in machines:
-                    interval_sec = m.plug_poll_interval_sec or 60
-                    last = last_poll.get(m.id)
-                    if last and (now - last).total_seconds() < interval_sec:
-                        continue  # noch nicht fällig
-
-                    last_poll[m.id] = now
-                    status = await get_plug_status(m)
-                    plug_on = status.get("on")
-
-                    if plug_on is None:
-                        continue  # Plug nicht erreichbar
-
-                    prev = last_state.get(m.id)
-                    last_state[m.id] = plug_on
-
-                    if prev is None:
-                        continue  # Erster Poll — nur Zustand merken, keine Aktion
-
-                    if plug_on == prev:
-                        continue  # Keine Änderung
-
-                    # ── Zustand hat sich geändert ──────────────────
-                    if plug_on and not m.session_started_at:
-                        # Extern eingeschaltet → Manager-Session starten
-                        # Ersten verfügbaren User als Session-Owner eintragen (FK-Constraint)
-                        from app.models import User
-                        user_res = await db.execute(select(User).order_by(User.id).limit(1))
-                        fallback_user = user_res.scalars().first()
-                        fallback_uid = fallback_user.id if fallback_user else None
-                        log.info(f"Plug-Watcher: {m.name} extern EIN — starte Manager-Session (user_id={fallback_uid})")
-                        await start_manager_session(db, m, user_id=fallback_uid)
-                        await log_svc.log(
-                            db, LogType.plug_on,
-                            f"Extern eingeschaltet (Taster): {m.name}",
-                            machine_id=m.id,
-                            user_id=fallback_uid,
-                        )
-                        await log_svc.log(
-                            db, LogType.session_started,
-                            f"Session gestartet (Polling): {m.name}",
-                            machine_id=m.id,
-                            user_id=fallback_uid,
-                        )
-
-                    elif not plug_on and m.session_started_at:
-                        # Extern ausgeschaltet → Session beenden
-                        log.info(f"Plug-Watcher: {m.name} extern AUS — beende Session")
-                        power = status.get("power_w")
-                        energy_wh = None
-                        if m.session_started_at and power is not None:
-                            duration_h = (now - m.session_started_at).total_seconds() / 3600
-                            energy_wh = power * duration_h
-                        await end_session(db, m, ended_by=SessionEndedBy.system, energy_wh=energy_wh)
-                        await log_svc.log(
-                            db, LogType.plug_off,
-                            f"Extern ausgeschaltet (Taster): {m.name}",
-                            machine_id=m.id,
-                        )
-
-        except Exception as e:
-            log.error(f"Plug-Watcher Fehler: {e}")

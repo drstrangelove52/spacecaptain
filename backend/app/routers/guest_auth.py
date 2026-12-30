@@ -26,7 +26,7 @@ def _local_iso(dt):
     from datetime import timezone
     return dt.replace(tzinfo=timezone.utc).astimezone(APP_TIMEZONE).isoformat()
 from app.services.plug import switch_plug, get_plug_status, switch_all_machine_plugs
-from app.services.session import start_session, end_session
+from app.services.session import start_session, end_session, external_session_machine_ids
 from app.models import SessionEndedBy
 
 router = APIRouter(prefix="/guest", tags=["guest"])
@@ -368,6 +368,18 @@ async def guest_switch(payload: SwitchRequest, db: AsyncSession = Depends(get_db
         if current_guest_id_db is not None and int(current_guest_id_db) != int(guest.id):
             raise HTTPException(403, "Diese Maschine läuft in einer fremden Session")
 
+    if payload.action == "on":
+        # Warteliste: VOR dem Schalten blockieren, wenn der erste Eintrag in der Queue jemand anderem gehört
+        first_res = await db.execute(
+            select(MachineQueue).where(
+                MachineQueue.machine_id == machine.id,
+                MachineQueue.status.in_([QueueStatus.waiting, QueueStatus.notified]),
+            ).order_by(MachineQueue.joined_at.asc()).limit(1)
+        )
+        first = first_res.scalar_one_or_none()
+        if first and first.guest_id != guest.id:
+            raise HTTPException(423, "Diese Maschine ist gerade für einen anderen Gast in der Warteliste reserviert")
+
     # Energie VOR dem Ausschalten messen (danach liefert der Plug 0W)
     energy_wh = None
     if payload.action == "off" and machine.session_started_at:
@@ -381,16 +393,6 @@ async def guest_switch(payload: SwitchRequest, db: AsyncSession = Depends(get_db
 
     if ok:
         if payload.action == "on":
-            # Warteliste: blockieren wenn der erste Eintrag in der Queue jemand anderem gehört
-            first_res = await db.execute(
-                select(MachineQueue).where(
-                    MachineQueue.machine_id == machine.id,
-                    MachineQueue.status.in_([QueueStatus.waiting, QueueStatus.notified]),
-                ).order_by(MachineQueue.joined_at.asc()).limit(1)
-            )
-            first = first_res.scalar_one_or_none()
-            if first and first.guest_id != guest.id:
-                raise HTTPException(423, "Diese Maschine ist gerade für einen anderen Gast in der Warteliste reserviert")
             await start_session(db, machine, guest.id)
             await db.execute(delete(MachineQueue).where(
                 MachineQueue.machine_id == machine.id,
@@ -452,6 +454,7 @@ async def guest_dashboard(db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(Machine).where(Machine.plug_id.is_not(None)).order_by(Machine.name))
     machines = result.scalars().all()
 
+    external = await external_session_machine_ids(db)
     out = []
     for m in machines:
         plug_state = await get_plug_status(m)
@@ -463,7 +466,7 @@ async def guest_dashboard(db: AsyncSession = Depends(get_db)):
             u = await db.get(User, m.session_manager_id)
             current_guest_name = u.name if u else "Manager"
         elif m.session_started_at:
-            current_guest_name = "Automation"
+            current_guest_name = "Extern eingeschaltet" if m.id in external else "Automation"
 
         session_duration_min = None
         if m.session_started_at:

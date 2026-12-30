@@ -661,6 +661,15 @@ async def run_migrations(engine: AsyncEngine) -> None:
         # ── v1.65: Akkus können einen Platz im Inventar haben (ohne DB-Fremdschlüssel) ──
         await _add_column_if_missing(conn, "batteries", "position_id", "INTEGER NULL DEFAULT NULL")
 
+        # ── v1.66: Externe Schaltungen/Ausfälle der Stecker im Log, Automationen mit Auslöser «Logeintrag» ──
+        # (Tabellen plug_states und rule_event_cursor entstehen über create_all)
+        await _extend_enum_if_needed(conn, "activity_log", "type", [
+            "plug_external_on", "plug_external_off", "plug_unreachable", "plug_reachable",
+        ])
+        await _add_column_if_missing(conn, "rule_conditions", "log_types", "TEXT DEFAULT NULL")
+        await _add_column_if_missing(conn, "rule_conditions", "any_machine", "TINYINT(1) NOT NULL DEFAULT 0")
+        await _add_column_if_missing(conn, "automation_rules", "cooldown_sec", "INT NOT NULL DEFAULT 300")
+
     log.info("Migrationen abgeschlossen")
 
 

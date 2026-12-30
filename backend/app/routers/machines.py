@@ -30,7 +30,7 @@ def _local_iso(dt):
     if dt is None: return None
     from datetime import timezone
     return dt.replace(tzinfo=timezone.utc).astimezone(APP_TIMEZONE).isoformat()
-from app.services.session import idle_since_global
+from app.services.session import idle_since_global, external_session_machine_ids
 from app.services.session import start_session, end_session, start_manager_session
 from app.models import Guest, MachineSession, SessionEndedBy
 
@@ -90,6 +90,7 @@ async def list_machines_live(
     user_map = {u.id: u.name for u in users_res.scalars().all()}
     owners_res = await db.execute(select(MachineOwner))
     owner_map = {o.id: o.name for o in owners_res.scalars().all()}
+    external = await external_session_machine_ids(db)
 
     out = []
     for m in machines:
@@ -105,9 +106,8 @@ async def list_machines_live(
             elif m.session_manager_id:
                 session_owner = user_map.get(m.session_manager_id, 'Unbekannt')
             elif m.session_started_at:
-                # Keine guest_id, keine manager_id → kann nur Automation sein
-                # (externe Plug-Detektionen setzen immer eine session_manager_id)
-                session_owner = "Automation"
+                # Keine guest_id, keine manager_id → Automation oder am Stecker eingeschaltet
+                session_owner = "Extern eingeschaltet" if m.id in external else "Automation"
             session_duration_min = None
             if m.session_started_at:
                 session_duration_min = round((datetime.utcnow() - m.session_started_at).total_seconds() / 60, 1)

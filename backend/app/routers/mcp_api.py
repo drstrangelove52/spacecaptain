@@ -1094,6 +1094,8 @@ async def mcp_list_automations(db: AsyncSession = Depends(get_db), _=Depends(req
                     "days":           c.days,
                     "time_on":        str(c.time_on) if c.time_on else None,
                     "time_off":       str(c.time_off) if c.time_off else None,
+                    "log_types":      c.log_types,
+                    "any_machine":    bool(c.any_machine),
                 }
                 for c in conditions
             ],

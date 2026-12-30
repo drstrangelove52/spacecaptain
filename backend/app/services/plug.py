@@ -12,6 +12,8 @@ import secrets
 import string
 import httpx
 import logging
+import time
+from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Optional, Tuple
 
@@ -37,10 +39,37 @@ def _shelly_auth(machine):
     return None
 
 
+@dataclass
+class PlugCommand:
+    on: Optional[bool] = None   # None = Befehl fehlgeschlagen, Zustand am Gerät ungewiss
+    at: float = 0.0             # time.monotonic() beim Abschluss
+    seq: int = 0
+    in_flight: int = 0
+
+
+# Letzter eigener Schaltbefehl je Stecker-IP. Die Stecker-Überwachung (plug_monitor.py) erkennt daran,
+# ob ein Zustandswechsel von SpaceCaptain oder von aussen (Taste, App) kam.
+commands: dict[str, PlugCommand] = {}
+
+
 async def switch_plug(machine, action: str) -> Tuple[bool, str]:
+    """Schaltet einen Stecker. Jeder Schaltvorgang muss hier durch, sonst gilt er als extern."""
     if machine.plug_type == "none" or not machine.plug_ip:
         return True, "Kein Smart Plug konfiguriert"
+    cmd = commands.setdefault(machine.plug_ip, PlugCommand())
+    cmd.in_flight += 1
+    ok = False
+    try:
+        ok, msg = await _send_switch(machine, action)
+        return ok, msg
+    finally:
+        cmd.in_flight -= 1
+        cmd.on = (action == "on") if ok else None
+        cmd.at = time.monotonic()
+        cmd.seq += 1
 
+
+async def _send_switch(machine, action: str) -> Tuple[bool, str]:
     ip    = machine.plug_ip
     onoff = "on" if action == "on" else "off"
     label = "EIN" if action == "on" else "AUS"

@@ -225,6 +225,7 @@ async def _build_export_data(db: AsyncSession) -> dict:
             "target_machine_qr": machine_by_id.get(r.target_machine_id),
             "notify_topic_key":  next((t.key for t in ntfy_topics if t.id == r.notify_topic_id), None),
             "notify_message":    r.notify_message,
+            "cooldown_sec":      r.cooldown_sec,
             "off_delay_sec":     r.off_delay_sec,
             "enabled":           r.enabled,
             "conditions": [{
@@ -235,6 +236,8 @@ async def _build_export_data(db: AsyncSession) -> dict:
                 "days":              c.days,
                 "time_on":           c.time_on.strftime("%H:%M") if c.time_on else None,
                 "time_off":          c.time_off.strftime("%H:%M") if c.time_off else None,
+                "log_types":         c.log_types,
+                "any_machine":       bool(c.any_machine),
             } for c in conds_by_rule.get(r.id, [])],
         } for r in auto_rules],
         "inventory": inventory_data,
@@ -693,6 +696,7 @@ async def _do_import(payload: dict, db: AsyncSession, overwrite: bool = False, s
             target_machine_id=tgt_mid,
             notify_topic_id=notify_topic_id,
             notify_message=r.get("notify_message"),
+            cooldown_sec=r.get("cooldown_sec", 300),
             off_delay_sec=r.get("off_delay_sec", 0),
             enabled=r.get("enabled", True),
         )
@@ -714,6 +718,10 @@ async def _do_import(payload: dict, db: AsyncSession, overwrite: bool = False, s
                     p = t_on.split(":"); cond.time_on  = _Time(int(p[0]), int(p[1]))
                 if t_off:
                     p = t_off.split(":"); cond.time_off = _Time(int(p[0]), int(p[1]))
+            elif ctype == "log_event":
+                cond.log_types   = c.get("log_types")
+                cond.any_machine = c.get("any_machine", False)
+                cond.source_machine_id = machine_map.get(c.get("source_machine_qr"))
             db.add(cond)
         stats.setdefault("automation_rules", 0)
         stats["automation_rules"] += 1

@@ -25,7 +25,8 @@ from app.routers import inventory as inventory_router
 from app.routers import inventory_public as inventory_public_router
 from app.routers import inventory_plan as inventory_plan_router
 import app.models_inventory  # noqa: F401  (Tabellen fuer create_all registrieren)
-from app.services.session import idle_watcher, plug_watcher, queue_watcher
+from app.services.session import idle_watcher, queue_watcher
+from app.services.plug_monitor import plug_watcher
 from app.services.backup_service import backup_watcher
 from app.services.rule_watcher import rule_watcher
 

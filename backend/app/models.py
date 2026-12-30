@@ -85,6 +85,7 @@ class LogType(str, enum.Enum):
     rule_deleted = "rule_deleted"
     rule_on      = "rule_on"
     rule_off     = "rule_off"
+    rule_notify  = "rule_notify"
     system       = "system"
     safety_acknowledged = "safety_acknowledged"
     update_triggered     = "update_triggered"
@@ -124,6 +125,10 @@ class LogType(str, enum.Enum):
     inventory_items_imported = "inventory_items_imported"
     machine_area_changed = "machine_area_changed"
     inventory_plan_updated = "inventory_plan_updated"
+    plug_external_on  = "plug_external_on"
+    plug_external_off = "plug_external_off"
+    plug_unreachable  = "plug_unreachable"
+    plug_reachable    = "plug_reachable"
 
 class SessionEndedBy(str, enum.Enum):
     guest = "guest"
@@ -355,6 +360,7 @@ class AutomationRule(Base):
     enabled:           Mapped[bool]          = mapped_column(Boolean, default=True)
     notify_topic_id:   Mapped[Optional[int]] = mapped_column(UINT(unsigned=True), ForeignKey("ntfy_topics.id", ondelete="SET NULL"), nullable=True, default=None)
     notify_message:    Mapped[Optional[str]] = mapped_column(Text, nullable=True, default=None)
+    cooldown_sec:      Mapped[int]           = mapped_column(Integer, default=300)  # nur Auslöser log_event: Sperrzeit je Maschine und Ereignis
     created_at:        Mapped[datetime]      = mapped_column(DateTime, default=datetime.utcnow)
     target_machine: Mapped[Optional["Machine"]]  = relationship("Machine", foreign_keys=[target_machine_id])
     conditions:     Mapped[list["RuleCondition"]] = relationship("RuleCondition", back_populates="rule", cascade="all, delete-orphan")
@@ -367,7 +373,9 @@ class RuleCondition(Base):
       power          – source_machine_id, power_on_w, power_off_w
       schedule       – days ("1,2,3"), time_on, time_off
       room_open      – (keine zusätzlichen Felder)
+      room_closed    – (keine zusätzlichen Felder)
       session_active – (keine zusätzlichen Felder)
+      log_event      – log_types ("plug_external_on,plug_unreachable"), any_machine oder source_machine_id
     """
     __tablename__ = "rule_conditions"
     id:                Mapped[int]            = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -381,9 +389,19 @@ class RuleCondition(Base):
     days:              Mapped[Optional[str]]  = mapped_column(String(20), default=None)
     time_on:           Mapped[Optional[time]] = mapped_column(Time, default=None)
     time_off:          Mapped[Optional[time]] = mapped_column(Time, default=None)
+    # log_event — any_machine explizit, weil source_machine_id beim Löschen der Maschine NULL wird
+    log_types:         Mapped[Optional[str]]  = mapped_column(Text, default=None)
+    any_machine:       Mapped[bool]           = mapped_column(Boolean, default=False)
     # (room_open und session_active brauchen keine zusätzlichen Felder)
     rule:           Mapped["AutomationRule"] = relationship("AutomationRule", back_populates="conditions")
     source_machine: Mapped[Optional["Machine"]] = relationship("Machine", foreign_keys=[source_machine_id])
+
+
+class RuleEventCursor(Base):
+    """Bis zu welchem Logeintrag die Automationen (Auslöser log_event) schon gelesen haben. Eine Zeile."""
+    __tablename__ = "rule_event_cursor"
+    id:          Mapped[int] = mapped_column(Integer, primary_key=True)
+    last_log_id: Mapped[int] = mapped_column(Integer, default=0)
 
 
 class NtfyTopic(Base):
@@ -469,6 +487,14 @@ class Plug(Base):
     mac:                    Mapped[Optional[str]] = mapped_column(String(20), default=None)
     notes:                  Mapped[Optional[str]] = mapped_column(Text, default=None)
     created_at:             Mapped[datetime]      = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class PlugState(Base):
+    """Laufzeitzustand der Stecker-Überwachung (services/plug_monitor.py), nicht im Backup."""
+    __tablename__ = "plug_states"
+    ip:          Mapped[str]            = mapped_column(String(50), primary_key=True)
+    expected_on: Mapped[Optional[bool]] = mapped_column(Boolean, default=None)
+    offline:     Mapped[bool]           = mapped_column(Boolean, default=False)
 
 
 class PlugScanExclusion(Base):

@@ -817,6 +817,12 @@ function updateButtons(plugOn, myMachineOn) {
   btnOn.disabled = isOn;
 
   // AUS: gesperrt wenn Manager-Session aktiv (aber nicht bei gepollt/fallback)
+  // Session ohne Gast und ohne Manager = Automation oder direkt am Stecker eingeschaltet: Backend lehnt AUS ab
+  if (!noPlug && !myMachineOn && !S.machine.session_manager_id && !S.machine.current_guest_id && S.machine.session_started_at) {
+    btnOff.disabled = true;
+    btnOff.textContent = '○ Nicht deine Session';
+    return;
+  }
   if (S.machine.session_manager_id && !noPlug) {
     btnOff.disabled = true;
     btnOff.textContent = '○ Manager-Session aktiv';

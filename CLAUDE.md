@@ -35,7 +35,8 @@ backend/app/
   services/migrate.py        — Migrationen (idempotent, laufen bei jedem Start)
   services/rule_watcher.py   — Kombinierter Automations-Watcher (10s Intervall)
   services/room.py           — open_room() / close_room() mit force_off-Logik
-  services/session.py        — Idle-Watcher, Plug-Watcher
+  services/session.py        — Sessions starten/beenden, Idle-Watcher
+  services/plug_monitor.py   — Plug-Watcher: externe Schaltungen und Ausfälle der Stecker erkennen
   services/backup_service.py — Backup-Logik, BACKUP_DIR, backup_watcher()
   services/remote_backup.py  — SFTP-Upload aufs externe NAS (Passwort/Key-Auth, paramiko)
   routers/automations.py     — Regelwerk CRUD (action_type: machine|room_open|room_close|notify)
@@ -90,7 +91,7 @@ Migrationen laufen **bei jedem Backend-Start** in `backend/app/services/migrate.
 
 **`login_token`-Restore-Verhalten:** Bei Overwrite auf einen bestehenden User/Gast wird `login_token` wie `password_hash` behandelt — `u.get("login_token", row.login_token)` statt direktem Zuweisen. Fehlt das Feld im Backup (ältere Backups vor diesem Fix), bleibt der aktuell aktive Token unangetastet statt auf `None` zurückgesetzt zu werden — sonst würde ein Restore mit altem Backup-Format ein aktives Token-Login (Magic-Link ohne Passwort) stillschweigend invalidieren.
 
-**Nicht im Backup (bewusst, transienter Laufzeitzustand statt Konfiguration):** `emergency_state` (aktueller Alarm-Status), `machine_queue` (aktuelle Warteliste). Legacy-Tabellen `device_schedules` und `machine_automations` sind seit der Migration auf `automation_rules`/`rule_conditions` inaktiv (kein Router mehr registriert) und daher ebenfalls nicht enthalten. Ebenfalls ausgeschlossen: `backup_remote_password`/`-private_key`/`-key_passphrase` sowie `backup_remote_last_status`/`-message`/`-at` (siehe unten) — erste Gruppe sind Secrets, deren Export ein zusätzliches Leak-Risiko wäre (Zugangsdaten zum eigenen Backup-Ziel), zweite Gruppe ist reiner Laufzeitstatus. Die übrigen `backup_remote_*`-Felder (`enabled`/`host`/`port`/`username`/`path`/`auth_type`) sind dagegen ganz normal enthalten, da nicht auf der Ausschlussliste — nur die Zugangsdaten selbst fehlen, nicht die Verbindungskonfiguration.
+**Nicht im Backup (bewusst, transienter Laufzeitzustand statt Konfiguration):** `emergency_state` (aktueller Alarm-Status), `machine_queue` (aktuelle Warteliste), `plug_states` und `rule_event_cursor` (Stecker-Überwachung, Lesezeiger der Automationen). Legacy-Tabellen `device_schedules` und `machine_automations` sind seit der Migration auf `automation_rules`/`rule_conditions` inaktiv (kein Router mehr registriert) und daher ebenfalls nicht enthalten. Ebenfalls ausgeschlossen: `backup_remote_password`/`-private_key`/`-key_passphrase` sowie `backup_remote_last_status`/`-message`/`-at` (siehe unten) — erste Gruppe sind Secrets, deren Export ein zusätzliches Leak-Risiko wäre (Zugangsdaten zum eigenen Backup-Ziel), zweite Gruppe ist reiner Laufzeitstatus. Die übrigen `backup_remote_*`-Felder (`enabled`/`host`/`port`/`username`/`path`/`auth_type`) sind dagegen ganz normal enthalten, da nicht auf der Ausschlussliste — nur die Zugangsdaten selbst fehlen, nicht die Verbindungskonfiguration.
 
 ### Externes SFTP-Backup (`services/remote_backup.py`, Migration v1.42)
 
@@ -117,7 +118,7 @@ In `backend/app/main.py` werden 5 Tasks im FastAPI-Lifespan gestartet:
 | Task | Datei | Funktion |
 |---|---|---|
 | Idle-Watcher | `services/session.py` | Beendet Sessions bei Leerlauf |
-| Plug-Watcher | `services/session.py` | Pollt Smart-Plug-Status |
+| Plug-Watcher | `services/plug_monitor.py` | Pollt Smart-Plug-Status, loggt externe Schaltungen und Ausfälle |
 | Queue-Watcher | `services/queue_service.py` | Verarbeitet Warteliste |
 | Backup-Watcher | `services/backup_service.py` | Tägliches Auto-Backup |
 | Rule-Watcher | `services/rule_watcher.py` | Automationsregeln (10s Intervall) |
@@ -126,7 +127,7 @@ Alle Tasks werden beim Shutdown mit `.cancel()` beendet.
 
 ## Automations-Regelwerk
 
-Jede Regel hat einen `action_type` (`machine` / `room_open` / `room_close` / `notify`) und beliebig viele AND-verknüpfte Bedingungen (`power`, `schedule`, `room_open`, `session_active`).
+Jede Regel hat einen `action_type` (`machine` / `room_open` / `room_close` / `notify`) und beliebig viele AND-verknüpfte Bedingungen (`power`, `schedule`, `room_open`, `room_closed`, `session_active`) oder, nur bei `notify`, den Auslöser `log_event` (siehe unten).
 
 **Zustandsautomat pro Regel:** `idle` → `on` → `countdown` → `idle`
 
@@ -143,7 +144,26 @@ Jede Regel hat einen `action_type` (`machine` / `room_open` / `room_close` / `no
 
 **Raum-Bedingung (`room_open`) ist bei Raum-Aktionen nicht sinnvoll** und im UI ausgefiltert.
 
+**Auslöser `log_event` (Migration v1.66):** Die Regel reagiert auf neue Einträge im Aktivitätslog statt auf einen Zustand (`_process_events()` in `rule_watcher.py`), höchstens ein `log_event` pro Regel, nur mit Aktion `notify`. Übrige Bedingungen müssen im Moment der Auswertung wahr sein.
+- `rule_conditions.log_types` (kommagetrennt), `any_machine` oder `source_machine_id`. `any_machine` ist explizit, weil `source_machine_id` beim Löschen der Maschine NULL wird (die Regel darf dann nicht auf alle Maschinen anspringen)
+- Sperrzeit `automation_rules.cooldown_sec` je Regel, Maschine **und** Ereignis (nur im Arbeitsspeicher)
+- Lesezeiger in `rule_event_cursor`, wird **vor** dem Senden gespeichert (lieber eine verlorene als eine endlos wiederholte Nachricht); Einträge älter als 15 Minuten lösen nichts aus (Log aus Backup-Restore)
+- `rule_notify` ist als Ereignis gesperrt (Endlosschleife)
+- Platzhalter `{ereignis}`, `{maschine}`, `{zeit}`, `{meldung}`; der Standardtext lässt `{meldung}` weg, weil sie Personennamen enthalten kann
+
+**`notify` war defekt (behoben):** `_process()` kannte `settings` nicht (NameError) und `LogType.rule_notify` fehlte im Python-Enum (nur in der DB vorhanden). Neue LogTypes immer in `models.py` **und** `migrate.py` eintragen.
+
 OR-Verknüpfung in Bedingungen ist bewusst nicht implementiert — zwei separate Regeln ersetzen das ohne UX-Komplexität.
+
+## Externe Schaltungen und Stecker-Ausfälle (`services/plug_monitor.py`, Migration v1.66)
+
+Smart Plugs lassen sich mit der Taste am Gehäuse schalten. SpaceCaptain **meldet das nur** (Entscheidung), es schaltet nie zurück.
+
+- **Erkennung:** Soll-Zustand = letzter eigener Schaltbefehl. `switch_plug()` merkt ihn in `plug.commands`; **jeder Schaltvorgang muss durch `switch_plug()`**, sonst gilt er als extern. Fehlgeschlagener Befehl = Zustand ungewiss, die nächste Abfrage wird stillschweigend übernommen
+- Überwacht werden alle Maschinen mit Stecker, auch gesperrte und in Wartung, inkl. Sekundär-Stecker. Soll-Zustand und Ausfall stehen in `plug_states` (nach IP), damit ein Neustart nichts verschluckt; Laufzeitzustand, nicht im Backup
+- LogTypes: `plug_external_on`/`plug_external_off` (ohne Person), `plug_unreachable` (nach 3 Fehlversuchen, einmal pro Ausfall), `plug_reachable`
+- Externes EIN startet nur bei freigegebenen Maschinen eine Session (`session_source = "external"`, weder Gast noch Manager, Anzeige «Extern eingeschaltet»). Ein Ausfall beendet keine Session
+- Grenze: kurzes Ein/Aus zwischen zwei Abfragen (`plug_poll_interval_sec`, Standard 60 s) bleibt unbemerkt
 
 ## Raum-Logik
 
