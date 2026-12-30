@@ -188,7 +188,7 @@
       </div>
       <button class="btn-big btn-login" id="btn-login" onclick="doLogin()">→ Anmelden</button>
     </div>
-    <div style="font-family:var(--mono);font-size:10px;color:var(--text-dim);text-align:center;padding:8px">
+    <div id="login-machine-note" style="font-family:var(--mono);font-size:10px;color:var(--text-dim);text-align:center;padding:8px">
       Zugang zu Maschinen über QR-Code an der jeweiligen Maschine
     </div>
     <div style="font-size:13px;color:var(--text-dim);text-align:center;padding:4px 8px 8px">
@@ -1295,12 +1295,27 @@ function _nextTarget() {
   const n = getParam('next') || '';
   return /^inventar\.html(\?[\w%=&.\-]*)?$/.test(n) ? n : '';
 }
+// Anmeldung nach dem Scannen eines Möbel- oder Werkzeugetiketts: sagen, wofür sie nötig ist (sonst wirkt sie wie die Maschinen-Anmeldung)
+function _renderNextHint() {
+  const n = _nextTarget();
+  if (!n || S.machineToken) return;
+  const p = new URLSearchParams(n.split('?')[1] || '');
+  const text = p.has('item') ? 'Melde dich an, um zu sehen, wohin dieses Werkzeug gehört.'
+    : p.has('code') ? 'Melde dich an, um zu sehen, was hier liegt.'
+    : 'Melde dich an, um Werkzeug und Maschinen zu finden.';
+  document.getElementById('login-machine-preview').innerHTML = `
+    <div style="background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:16px;display:flex;align-items:center;gap:14px">
+      <div style="font-size:28px">🔎</div><div style="font-size:16px;line-height:1.45">${text}</div>
+    </div>`;
+  document.getElementById('login-machine-note').style.display = 'none';
+}
 function _goNext() { const n = _nextTarget(); if (n) { location.replace(n); return true; } return false; }
 
 async function init() {
   fetch('/api/settings/public').then(r=>r.json()).then(s=>{const n=s.space_name||'';if(n){document.getElementById('header-space-name').textContent=n;document.getElementById('dash-space-name').textContent=n;}if(s.inventory_enabled)document.querySelectorAll('.inv-find-link').forEach(a=>a.style.display='block');}).catch(()=>{});
   S.machineToken = getParam('m');
   const loginToken = getParam('lt');  // persönlicher Login-Token
+  _renderNextHint();
 
   // Token-Link Login: ?lt=... direkt einloggen
   if (loginToken) {

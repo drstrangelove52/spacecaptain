@@ -130,6 +130,7 @@ async function viewItem(id) {
                 : '<div class="hero-path">Dieses Werkzeug hat keinen festen Platz.</div>'}
       ${t.description ? `<div class="hint" style="margin-top:12px">${esc(t.description)}</div>` : ''}
     </div>
+    <div class="hint" style="margin:0 2px 14px">Hier kannst du nichts einschalten. Das Etikett zeigt, wohin das Werkzeug gehört.</div>
     ${t.place ? `<a class="card" href="?code=${encodeURIComponent(t.place.code)}"><div class="card-name">Alles an diesem Ort ansehen ›</div></a>
     <a class="card" href="?plan=${encodeURIComponent(t.place.code)}"><div class="card-name">🗺️ Auf dem Plan zeigen ›</div></a>` : ''}
     <a class="card" href="inventar.html"><div class="card-name">Etwas anderes suchen ›</div></a>`, false);
@@ -141,7 +142,8 @@ async function viewCode(code) {
   const what = {area: 'BEREICH', furniture: 'MÖBEL', level: 'EBENE', position: 'PLATZ'}[d.scope] || '';
   shell(`<div class="hero"><div class="hero-label">${what} · ${esc(d.area)}</div>
       <div class="hero-code">${esc(d.code)}</div></div>
-    ${d.machines.length ? `<div class="section">MASCHINEN (${d.machines.length})</div>${d.machines.map(m => machineCard(m)).join('')}` : ''}
+    ${d.machines.length ? `<div class="section">MASCHINEN (${d.machines.length})</div>${d.machines.map(m => machineCard(m)).join('')}
+    <div class="hint" style="margin:4px 2px 12px">Zum Einschalten oder Benutzen den QR-Code an der Maschine scannen.</div>` : ''}
     <div class="section">WERKZEUG (${d.items.length})</div>
     ${d.items.length ? d.items.map(toolCard).join('') : '<div class="empty">Hier ist kein Werkzeug erfasst.</div>'}
     <a class="card" href="?plan=${encodeURIComponent(d.code)}"><div class="card-name">🗺️ Auf dem Plan zeigen ›</div></a>

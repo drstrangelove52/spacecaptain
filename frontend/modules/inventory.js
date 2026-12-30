@@ -32,7 +32,7 @@
   // ═══════════════════════════════════════════════════════
   /* gemeinsame Styles der Etiketten (Vorschau und Druckfenster) */
   const LABEL_CSS = `
-  .inv-lbl{box-sizing:border-box;background:#fff;color:#000;display:flex;gap:1.5mm;align-items:center;overflow:hidden;break-inside:avoid;page-break-inside:avoid;width:var(--lw);height:var(--lh)}
+  .inv-lbl{font-family:Arial,Helvetica,sans-serif;box-sizing:border-box;background:#fff;color:#000;display:flex;gap:1.5mm;align-items:center;overflow:hidden;break-inside:avoid;page-break-inside:avoid;width:var(--lw);height:var(--lh)}
   .inv-lbl.free{border:1px solid #888;border-top:5px solid var(--cc,#888);padding:1.5mm 2mm}
   .inv-lbl.free img{height:calc(var(--lh) - 6mm);width:calc(var(--lh) - 6mm)}
   .inv-lbl.sheet{position:absolute;border:0;border-top:1mm solid var(--cc,#888);padding:.8mm 1.5mm .5mm}
@@ -42,9 +42,9 @@
   .inv-lbl .c{font-family:'Share Tech Mono','Consolas','Courier New',monospace;font-weight:700;line-height:1.05;white-space:nowrap}
   .inv-lbl .n{font-size:calc(var(--lh) * .15);line-height:1.12;overflow:hidden;overflow-wrap:anywhere}
   .inv-lbl .n .ct{color:#222}
+  .inv-lbl .w{font-weight:700;line-height:1.15;white-space:nowrap}
   .inv-lbl .a{font-size:calc(var(--lh) * .12);color:#444}
   .inv-lbl.tool .n{font-weight:700;line-height:1.1;overflow:hidden;overflow-wrap:anywhere;max-height:none;flex:0 1 auto}
-  .inv-lbl.tool .c{font-weight:400;color:#222}
   .inv-sheet{position:relative;width:210mm;height:297mm;background:#fff;overflow:hidden;break-after:page;page-break-after:always}
   .inv-cal{position:absolute;box-sizing:border-box;border:.2mm solid #000;font:2.6mm Arial,sans-serif;color:#000;padding:.6mm 1mm}
   .inv-cal b{display:block;font-size:3.6mm}
@@ -1059,19 +1059,24 @@
     }
     return 2.2;
   }
+  // Was der Gast mit dem Etikett anfangen kann. Eingeschaltet wird nur am farbigen Maschinen-Schildchen (machine-labels.js).
+  const FURN_TEXT = 'Was ist hier drin?', TOOL_TEXT = 'Gehört nach';
   function labelHtml(it, t, extraStyle, cls) {
+    const what = Math.min(t.h * 0.11, 4), whatH = what * 1.15 + 0.4;
+    const whatHtml = (txt) => `<div class="w" style="font-size:${what.toFixed(2)}mm">${txt}</div>`;
     const tool = it.kind === 'tool';
     const target = tool ? itemUrl(it.id) : codeUrl(it.code);
     let body;
     if (tool) {
-      const codeFs = Math.min(t.h * 0.15, 3.4);
-      body = `<div class="n" style="font-size:${fitFontMm(it.name, t, codeFs * 1.15, 0.56, Math.min(t.h * 0.19, 5)).toFixed(2)}mm">${esc(it.name)}</div>
-              <div class="c" style="font-size:${codeFs.toFixed(2)}mm">${it.code ? '→ ' + esc(it.code) : 'ohne Platz'}</div>`;
+      const codeFs = it.code ? Math.min(codeFontMm(it.code, t), t.h * 0.17) : Math.min(t.h * 0.13, 3.4);
+      body = `<div class="n" style="font-size:${fitFontMm(it.name, t, codeFs * 1.15, 0.6, Math.min(t.h * 0.19, 5), it.code ? whatH : 0).toFixed(2)}mm">${esc(it.name)}</div>
+              ${it.code ? whatHtml(TOOL_TEXT) : ''}
+              <div class="c" style="font-size:${codeFs.toFixed(2)}mm">${it.code ? esc(it.code) : 'ohne Platz'}</div>`;
     } else {
       // Möbel: Name; Ebene/Position: Name und was dort liegt
       const showArea = !t.sheet && it.kind === 'furn';
       const codeFs = codeFontMm(it.code, t);
-      const fitFor = (txt) => fitFontMm(txt, t, codeFs * 1.1, 0.54, Math.min(t.h * 0.17, 4.2), showArea ? t.h * 0.12 * 1.3 : 0);
+      const fitFor = (txt) => fitFontMm(txt, t, codeFs * 1.1, it.kind === 'furn' ? 0.6 : 0.54, Math.min(t.h * 0.17, 4.2), whatH + (showArea ? t.h * 0.12 * 1.3 : 0));
       // Möbel: Name. Ebene/Position: Code + Werkzeug (der Standardname «Ebene 2» ist überflüssig; nur ein eigener
       // Name erscheint, und bei leerer Ebene dient der Standardname als Rückfall).
       let ct = '', own = it.kind === 'furn' ? it.name : (it.own || '');
@@ -1083,7 +1088,8 @@
       }
       if (!own && !ct) own = it.name;
       const fs = fitFor((own ? own + ' ' : '') + ct);
-      body = `<div class="c" style="font-size:${codeFs.toFixed(2)}mm">${esc(it.code)}</div>
+      body = `${whatHtml(FURN_TEXT)}
+              <div class="c" style="font-size:${codeFs.toFixed(2)}mm">${esc(it.code)}</div>
               <div class="n" style="font-size:${fs.toFixed(2)}mm">${own ? `<b>${esc(own)}</b>` : ''}${ct ? `${own ? ' ' : ''}<span class="ct">${esc(ct)}</span>` : ''}</div>
               ${showArea ? `<div class="a">${esc(it.area)}</div>` : ''}`;
     }

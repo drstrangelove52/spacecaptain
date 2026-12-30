@@ -20,7 +20,13 @@ const MLabels = (function () {
     hoch:  { name: 'Zum Ausschneiden, hoch · 45 × 62 mm', sheet: false, layout: 'hoch', w: 45, h: 62 },
   };
   const DEFAULT_COLOR = '#21344c';                       // Farbe des SpaceCaptain-Logos, wenn der Bereich keine hat
-  const DEFAULT_CTA = 'Scannen & loslegen';
+  // Ohne Smart Plug schaltet der Scan nichts ein, der Gast bestätigt dort nur die Sicherheitshinweise → eigener Text
+  const CTA = {
+    cta:  { key: 'ml_cta', def: 'Einschalten: hier scannen', label: 'Text bei Maschinen mit Smart Plug (leer = keiner)' },
+    cta0: { key: 'ml_cta0', def: 'Vor Benutzung scannen', label: 'Text bei Maschinen ohne Smart Plug (leer = keiner)' },
+  };
+  const OLD_CTA = 'Scannen & loslegen';                  // früherer Standardtext: gilt nicht als eigene Eingabe
+  const POWER = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"><path d="M12 2.5v9M6.6 6.2a8 8 0 1 0 10.8 0"/></svg>';
   const MAX_COPIES = 50;
   const FONT = 'Arial, Helvetica, sans-serif';
 
@@ -31,15 +37,17 @@ const MLabels = (function () {
   .ml-lbl.sheet{position:absolute}
   .ml-lbl img{display:block;flex:none;width:var(--qr);height:var(--qr);image-rendering:pixelated}
   .ml-lbl .n{font-weight:700;line-height:1.12;overflow-wrap:anywhere;hyphens:auto}
-  .ml-lbl .s{color:#555;line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-  .ml-lbl .cta{font-weight:700;line-height:1.15;white-space:nowrap}
-  .ml-lbl.quer{display:flex;align-items:center;gap:1.4mm;padding:1.2mm}
-  .ml-lbl.quer .bar{flex:none;width:1mm;height:calc(var(--qr) - 2.4mm);border-radius:.5mm;background:var(--cc)}
-  .ml-lbl.quer .t{flex:1;min-width:0;display:flex;flex-direction:column;gap:.6mm}
+  .ml-lbl .s{line-height:1.15;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ml-lbl .cta{font-weight:700;line-height:1.15;white-space:nowrap;display:flex;align-items:center;gap:.25em}
+  .ml-lbl .cta svg{flex:none;width:1em;height:1em}
+  .ml-lbl.quer .cta svg{width:1.9em;height:1.9em}
+  .ml-lbl .t{background:var(--cc);color:var(--ct)}
+  .ml-lbl.quer{display:flex;align-items:center;gap:.8mm;padding:1.2mm}
+  .ml-lbl.quer .t{flex:1;min-width:0;height:100%;padding:0 1.2mm;border-radius:1.5mm;display:flex;flex-direction:column;justify-content:center;gap:.6mm}
   .ml-lbl.hoch{display:flex;flex-direction:column;align-items:center;text-align:center}
-  .ml-lbl.hoch .t{flex:1;min-height:0;width:100%;padding:0 2.5mm 1mm;display:flex;flex-direction:column;justify-content:center;gap:.6mm}
-  .ml-lbl.hoch img{margin-top:1mm}
-  .ml-lbl.hoch .cta{width:100%;padding:1.7mm 1mm;background:var(--cc);color:var(--ct)}
+  .ml-lbl.hoch .t{flex:1;min-height:0;width:100%;padding:1mm 2.5mm 0;display:flex;flex-direction:column;justify-content:center;gap:.6mm}
+  .ml-lbl.hoch img{margin:1mm 0}
+  .ml-lbl.hoch .cta{width:100%;justify-content:center;padding:1mm 1mm 1.9mm;background:var(--cc);color:var(--ct)}
   .ml-sheet{position:relative;width:210mm;height:297mm;background:#fff;overflow:hidden;break-after:page;page-break-after:always}
   .ml-free{display:flex;flex-wrap:wrap;gap:3mm;align-content:flex-start}
   .ml-cal{position:absolute;box-sizing:border-box;border:.2mm solid #000;font:2.6mm Arial,sans-serif;color:#000;padding:.6mm 1mm}
@@ -66,6 +74,8 @@ const MLabels = (function () {
   let tplKey = lsGet('ml_tpl', 'l4773');
   if (!TEMPLATES[tplKey]) tplKey = 'l4773';
   const tpl = () => TEMPLATES[tplKey];
+  const ctaStored = (c) => { const v = lsGet(c.key, c.def); return v === OLD_CTA ? c.def : v; };
+  const hasPlug = (m) => !!m.plug_id || (!!m.plug_type && m.plug_type !== 'none');
 
   // ── Schildchen ──────────────────────────────────────────
   const qrSrc = (m) => `${location.origin}/api/qr/url-png?u=${encodeURIComponent(`${location.origin}/?m=${m.qr_token}`)}`;
@@ -108,26 +118,35 @@ const MLabels = (function () {
     for (let fs = 2.8; fs > 1.8; fs -= 0.1) if (fits(fs, true)) return fs;
     return 1.8;
   }
+  // Quer: Text auf zwei möglichst gleich lange Zeilen verteilt, damit er trotz schmalem Feld gross genug ist
+  function splitCta(text) {
+    const x = text.split(/\s+/), wide = (l) => Math.max(...l.map(s => widthEm(s, true)));
+    let best = [text];
+    for (let i = 1; i < x.length; i++) { const l = [x.slice(0, i).join(' '), x.slice(i).join(' ')]; if (wide(l) < wide(best)) best = l; }
+    return { lines: best, em: wide(best) };
+  }
   const fitLine = (text, w, max, bold) => Math.min(max, w * 0.97 / Math.max(widthEm(text, bold), 0.1));
 
   function labelHtml(m, t, style) {
-    const cc = colorOf(m), cta = $('cta').value.trim();
+    const cc = colorOf(m), plug = hasPlug(m), cta = $(plug ? 'cta' : 'cta0').value.trim();
     let sub = [m.manufacturer, m.model].filter(Boolean).join(' ');
     if (m.name.toLowerCase().includes(sub.toLowerCase())) sub = '';                // steht schon im Namen
     const parts = nameParts(m.name), hoch = t.layout === 'hoch';
     const qr = t.qr || (hoch ? t.w - 8 : t.h - 2.4);
-    const w = hoch ? t.w - 5.5 : t.w - qr - 2.4 - 1 - 2.8 - 1;                 // Breite des Textblocks
+    const w = hoch ? t.w - 5.5 : t.w - qr - 2.4 - 0.8 - 2.4;                 // Breite des Textblocks
     const subFs = sub ? Math.max(1.9, fitLine(sub, w, hoch ? 3 : t.h * 0.115, false)) : 0;
-    const ctaFs = cta ? fitLine(cta, hoch ? t.w - 4 : w, hoch ? 3.6 : t.h * 0.115, true) : 0;
-    const h = hoch ? t.h - 1 - qr - 1.5 - (cta ? ctaFs * 1.15 + 3.4 : 0) - (sub ? subFs * 1.15 + 0.6 : 0)
-                   : t.h - 3 - (sub ? subFs * 1.15 + 0.6 : 0) - (cta ? ctaFs * 1.15 + 0.6 : 0);
+    const two = splitCta(cta), ctaRows = hoch ? 1 : two.lines.length;           // Breite des Symbols: hoch 1.25 em, quer 2.15 em
+    const ctaFs = !cta ? 0 : hoch ? Math.min(3.6, (t.w - 4) * 0.97 / (widthEm(cta, true) + (plug ? 1.25 : 0)))
+      : Math.min(t.h * 0.125, w * 0.97 / (two.em + (plug ? 2.15 : 0)));
+    const h = hoch ? t.h - 2 - qr - 1.5 - (cta ? ctaFs * 1.15 + 3.4 : 0) - (sub ? subFs * 1.15 + 0.6 : 0)
+                   : t.h - 3 - (sub ? subFs * 1.15 + 0.6 : 0) - (cta ? ctaFs * 1.15 * ctaRows + 1.2 : 0);
     const name = `<div class="n" style="font-size:${fitName(parts, w, h, hoch ? 5.2 : t.h * 0.2).toFixed(2)}mm">${parts.map(escHtml).join('<br>')}</div>`;
     const subHtml = sub ? `<div class="s" style="font-size:${subFs.toFixed(2)}mm">${escHtml(sub)}</div>` : '';
-    const ctaHtml = cta ? `<div class="cta" style="font-size:${ctaFs.toFixed(2)}mm">${escHtml(cta)}</div>` : '';
+    const ctaHtml = cta ? `<div class="cta" style="font-size:${ctaFs.toFixed(2)}mm">${plug ? POWER : ''}<span>${(hoch ? [cta] : two.lines).map(escHtml).join('<br>')}</span></div>` : '';
     const img = `<img src="${escHtml(qrSrc(m))}" alt="">`;
     return `<div lang="de" class="ml-lbl ${t.layout} ${t.sheet ? 'sheet' : 'free'}" style="--lw:${t.w}mm;--lh:${t.h}mm;--qr:${qr}mm;--cc:${cc};--ct:${textOn(cc)};${style || ''}">${hoch
       ? `${img}<div class="t">${name}${subHtml}</div>${ctaHtml}`
-      : `${img}<div class="bar"></div><div class="t">${name}${subHtml}${ctaHtml}</div>`}</div>`;
+      : `${img}<div class="t">${name}${subHtml}${ctaHtml}</div>`}</div>`;
   }
 
   // ── Bogen ───────────────────────────────────────────────
@@ -170,8 +189,8 @@ const MLabels = (function () {
           <div class="ml-list" id="ml-list"></div>
           <div class="form-group"><label class="form-label" for="ml-tpl">Format</label>
             <select class="form-input" id="ml-tpl" onchange="MLabels.setTemplate()">${Object.entries(TEMPLATES).map(([k, t]) => `<option value="${k}"${k === tplKey ? ' selected' : ''}>${escHtml(t.name)}</option>`).join('')}</select></div>
-          <div class="form-group"><label class="form-label" for="ml-cta">Text auf dem Schildchen (leer = keiner)</label>
-            <input class="form-input" id="ml-cta" maxlength="40" value="${escHtml(lsGet('ml_cta', DEFAULT_CTA))}" oninput="MLabels.changed()"></div>
+          ${Object.entries(CTA).map(([id, c]) => `<div class="form-group"><label class="form-label" for="ml-${id}">${c.label}</label>
+            <input class="form-input" id="ml-${id}" maxlength="40" value="${escHtml(ctaStored(c))}" oninput="MLabels.changed()"></div>`).join('')}
           <div id="ml-sheetopts">
             <div style="display:flex;gap:10px">
               <div class="form-group" style="flex:1"><label class="form-label" for="ml-start" title="Für angebrochene Bögen: das erste freie Etikett">Beginnen bei Nr.</label><input class="form-input" type="number" id="ml-start" min="1" value="1" onchange="MLabels.changed()"></div>
@@ -210,7 +229,7 @@ const MLabels = (function () {
   }
   function changed() {
     const t = tpl();
-    lsSet('ml_cta', $('cta').value);
+    for (const [id, c] of Object.entries(CTA)) lsSet(c.key, $(id).value);
     if (t.sheet) { lsSet(t.off + 'x', $('offx').value); lsSet(t.off + 'y', $('offy').value); }
     preview();
   }

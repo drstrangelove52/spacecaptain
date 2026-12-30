@@ -298,6 +298,14 @@ Inventar → **Plan** zeigt das Gebäude von oben (Masse in cm), Stockwerk für 
 
 Inventar → **Etiketten**: links die Auswahl (Möbel und Ebenen oder Werkzeug) mit **Anzahl**, rechts Vorlage und Vorschau. Vorbereitet ist der **Avery Zweckform L6009-20** (45,7 × 21,2 mm, 48 pro A4-Bogen, Laserdrucker); über die Startposition lassen sich angefangene Bögen weiterverwenden. Drucken in A4 mit 100 % Skalierung, ohne Kopf-/Fusszeilen und Ränder. Vor dem ersten Druck den **Testbogen** auf normales Papier drucken, gegen das Licht über einen Etikettenbogen halten und bei Bedarf den **Versatz X/Y** einstellen. Neue oder geänderte Möbel sind als «Etikett neu/veraltet» markiert.
 
+Damit Gäste die Etiketten nicht verwechseln, steht auf jedem, wozu es da ist:
+
+| Etikett | Text | Aussehen |
+|---|---|---|
+| Maschine (QR-Schildchen) | «Einschalten: hier scannen», ohne Smart Plug «Vor Benutzung scannen» | farbige Fläche |
+| Möbel, Ebene, Platz | «Was ist hier drin?» und der Code | weiss mit Farbstreifen |
+| Werkzeug | Name und «Gehört nach» mit dem Code des Platzes | weiss mit Farbstreifen |
+
 Der QR-Code führt Gäste zur Seite des Ortes bzw. des Werkzeugs («gehört nach …»); er bleibt nach dem Umlagern gültig.
 
 ### Gäste-Seite «Wo ist …?»
@@ -398,9 +406,9 @@ Unter **QR-System** werden die QR-Codes für Maschinen erstellt und verwaltet.
 2. Maschinen und Anzahl wählen
 3. Format wählen: Klebebogen 63,5 × 33,9 mm (Avery L4773, L7912 oder J4773), Klebebogen 45,7 × 21,2 mm (Avery L4778 oder L6009; L6009 ist silbern und für Schwarz-Weiss-Laserdrucker gedacht) oder zum Ausschneiden, quer (60 × 30 mm) oder hoch (45 × 62 mm)
 4. **Drucken**: im Druckdialog Papier A4, Skalierung 100 %, Kopf- und Fusszeilen aus
-5. Schildchen gut sichtbar an der Maschine anbringen
+5. Schildchen gut sichtbar beim Schalter der Maschine anbringen, Möbel- und Werkzeugetiketten nicht auf oder neben eine Maschine kleben
 
-Auf dem Schildchen stehen Name, Hersteller und Modell sowie ein frei wählbarer Text; die Farbe kommt vom Bereich der Maschine. Vor dem ersten Druck auf einen Klebebogen den **📐 Testbogen** auf normales Papier drucken und vergleichen, Abweichungen über den Versatz korrigieren (gilt je Bogenformat; der Versatz des kleinen Bogens gilt auch für die Etiketten im Inventar).
+Auf dem Schildchen stehen Name, Hersteller und Modell sowie, was der Scan bewirkt: «Einschalten: hier scannen» bei Maschinen mit Smart Plug, «Vor Benutzung scannen» bei Maschinen ohne (dort bestätigt der Gast nur die Sicherheitshinweise). Beide Texte sind im Dialog änderbar; die Farbe kommt vom Bereich der Maschine. Vor dem ersten Druck auf einen Klebebogen den **📐 Testbogen** auf normales Papier drucken und vergleichen, Abweichungen über den Versatz korrigieren (gilt je Bogenformat; der Versatz des kleinen Bogens gilt auch für die Etiketten im Inventar).
 
 > **Hinweis:** Der QR-Code enthält die URL `https://ihr-server/?m={maschinentoken}`. Nach einem QR-Token-Reset muss der Code neu ausgedruckt werden.
 

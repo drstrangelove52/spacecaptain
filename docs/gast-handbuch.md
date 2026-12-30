@@ -58,6 +58,8 @@ Falls dir der Lab Manager einen persönlichen Login-Link zugeschickt hat, öffne
 
 Nach der Anmeldung siehst du den Warte-Bildschirm. Gehe zur gewünschten Maschine und scanne den QR-Code, der an der Maschine befestigt ist.
 
+> **Welcher Code ist der richtige?** An Maschinen steht «Einschalten: hier scannen» oder «Vor Benutzung scannen». Etiketten mit «Was ist hier drin?» (Möbel) und «Gehört nach» (Werkzeug) zeigen nur, wo etwas liegt.
+
 <!-- SCREENSHOT: Warte-Bildschirm nach Anmeldung -->
 
 > **So scannst du:** Dein Smartphone-Browser fragt nach Kamera-Berechtigung — tippe auf **Erlauben**. Halte dann die Kamera auf den QR-Code.

@@ -324,8 +324,11 @@ Standard sind **vorgeschnittene A4-Bögen** (Avery Zweckform Typenschild-Etikett
 - **Werkzeug-Etiketten** (Etikettenart «Werkzeug»): **ein Etikett pro Stück**, z.B. «Lineal 30 cm», Menge 12 →
   12 Etiketten. Es wird nur **ein** Eintrag mit Menge geführt, nicht jedes Lineal einzeln. Kopien = Menge
   (je Werkzeug anpassbar, max. 200). Auf dem Etikett stehen der **Name** (die Schrift wird so berechnet, dass
-  auch lange Namen vollständig passen) und der **Heimatort** («→ HOL-M01-E02»). Sie haben kein
+  auch lange Namen vollständig passen) und der **Heimatort** («Gehört nach HOL-M01-E02»). Sie haben kein
   «gedruckt»-Kennzeichen; die Auswahl bestimmt, was gedruckt wird.
+- **Wozu das Etikett da ist, steht darauf (Entscheid 2026-12-30):** Möbel/Ebene/Platz «Was ist hier drin?», Werkzeug «Gehört nach»; nur
+  Maschinen-Schildchen (`machine-labels.js`) haben eine Farbfläche und eine Aufforderung: «Einschalten: hier scannen» mit Smart Plug, «Vor Benutzung
+  scannen» ohne. Wer das falsche Etikett scannt, erfährt es auf der Seite (`inventar.html`), und die Anmeldung nennt den Grund (`_renderNextHint()` in `index.html`).
 - **QR-Ziele:**
   | Etikett | Ziel des QR-Codes | Bleibt gültig bei … |
   |---|---|---|
