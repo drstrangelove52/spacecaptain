@@ -125,6 +125,9 @@ class LogType(str, enum.Enum):
     inventory_items_imported = "inventory_items_imported"
     machine_area_changed = "machine_area_changed"
     inventory_plan_updated = "inventory_plan_updated"
+    machine_group_created = "machine_group_created"
+    machine_group_updated = "machine_group_updated"
+    machine_group_deleted = "machine_group_deleted"
     plug_external_on  = "plug_external_on"
     plug_external_off = "plug_external_off"
     plug_unreachable  = "plug_unreachable"
@@ -211,6 +214,8 @@ class Machine(Base):
     purchase_date:      Mapped[Optional[date]]  = mapped_column(Date, default=None)
     value_new:          Mapped[Optional[float]] = mapped_column(Float, default=None)
     owner_id:           Mapped[Optional[int]]   = mapped_column(Integer, ForeignKey("machine_owners.id", ondelete="SET NULL"), default=None)
+    # Maschinengruppe (gleiche Einweisung), ohne DB-Fremdschluessel; nur Abkuerzung beim Vergeben von Berechtigungen
+    group_id:           Mapped[Optional[int]]   = mapped_column(Integer, default=None)
     qr_token:           Mapped[str]             = mapped_column(String(64), unique=True, nullable=False)
     created_at:         Mapped[datetime]        = mapped_column(DateTime, default=datetime.utcnow)
     updated_at:         Mapped[datetime]        = mapped_column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
@@ -453,6 +458,14 @@ class MachineOwner(Base):
     id:         Mapped[int]           = mapped_column(Integer, primary_key=True, autoincrement=True)
     name:       Mapped[str]           = mapped_column(String(100), unique=True, nullable=False)
     sort_order: Mapped[int]           = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime]      = mapped_column(DateTime, default=datetime.utcnow)
+
+
+class MachineGroup(Base):
+    """Maschinen, fuer die dieselbe Einweisung gilt. Wird bei der Zugangspruefung nicht ausgewertet."""
+    __tablename__ = "machine_groups"
+    id:         Mapped[int]           = mapped_column(Integer, primary_key=True, autoincrement=True)
+    name:       Mapped[str]           = mapped_column(String(100), unique=True, nullable=False)
     created_at: Mapped[datetime]      = mapped_column(DateTime, default=datetime.utcnow)
 
 

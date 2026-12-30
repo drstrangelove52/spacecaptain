@@ -247,7 +247,7 @@ async def list_pending_guests() -> list:
 
 @mcp.tool()
 async def list_users() -> list:
-    """Alle Lab-Manager-Konten (Name, Username, Rolle)."""
+    """Alle Lab-Manager-Konten (Name, E-Mail, Rolle, aktiv)."""
     return await _get("/users")
 
 

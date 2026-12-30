@@ -17,7 +17,7 @@ from typing import List
 from app.services.auth import require_admin, require_power_manager
 
 from app.database import get_db
-from app.models import MachineStatus, User, Machine, MachinePlug, Permission, LogType, MachineCategory, MachineLocation, MachineOwner
+from app.models import MachineStatus, User, Machine, MachinePlug, Permission, LogType, MachineCategory, MachineLocation, MachineOwner, MachineGroup
 from app.models import Plug as PlugModel
 from app.schemas import MachineCreate, MachineUpdate, MachineOut
 from app.services.auth import get_current_user
@@ -39,6 +39,11 @@ router = APIRouter(prefix="/machines", tags=["machines"])
 
 def _gen_qr_token() -> str:
     return secrets.token_urlsafe(32)
+
+
+async def _check_group(db: AsyncSession, group_id: int | None) -> None:
+    if group_id is not None and not await db.get(MachineGroup, group_id):
+        raise HTTPException(400, "Maschinengruppe nicht gefunden")
 
 
 async def _machine_out(machine: Machine, db: AsyncSession) -> MachineOut:
@@ -180,6 +185,7 @@ async def list_machines_live(
                 "purchase_date": m.purchase_date.isoformat() if m.purchase_date else None,
                 "value_new": m.value_new,
                 "owner_id": m.owner_id,
+                "group_id": m.group_id,
                 "owner_name": owner_map.get(m.owner_id) if m.owner_id else None,
                 # Session
                 "in_use": m.session_started_at is not None,
@@ -217,6 +223,7 @@ async def list_machines_live(
                 "purchase_date": m.purchase_date.isoformat() if m.purchase_date else None,
                 "value_new": m.value_new,
                 "owner_id": m.owner_id,
+                "group_id": m.group_id,
                 "owner_name": owner_map.get(m.owner_id) if m.owner_id else None,
                 "in_use": m.session_started_at is not None,
                 "current_guest_id": m.current_guest_id,
@@ -240,6 +247,7 @@ async def create_machine(
     dup = await db.execute(select(Machine).where(Machine.name == payload.name))
     if dup.scalar_one_or_none():
         raise HTTPException(400, f"Maschinen-Name '{payload.name}' bereits vergeben")
+    await _check_group(db, payload.group_id)
     machine = Machine(**payload.model_dump(), qr_token=_gen_qr_token())
     db.add(machine)
     await db.commit()
@@ -282,6 +290,7 @@ async def update_machine(
         dup = await db.execute(select(Machine).where(Machine.name == changes["name"], Machine.id != machine_id))
         if dup.scalar_one_or_none():
             raise HTTPException(400, f"Maschinen-Name '{changes['name']}' bereits vergeben")
+    await _check_group(db, changes.get("group_id"))
     for field, value in changes.items():
         setattr(machine, field, value)
     await db.commit()

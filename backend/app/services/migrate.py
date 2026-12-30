@@ -661,7 +661,13 @@ async def run_migrations(engine: AsyncEngine) -> None:
         # ── v1.65: Akkus können einen Platz im Inventar haben (ohne DB-Fremdschlüssel) ──
         await _add_column_if_missing(conn, "batteries", "position_id", "INTEGER NULL DEFAULT NULL")
 
-        # ── v1.66: Externe Schaltungen/Ausfälle der Stecker im Log, Automationen mit Auslöser «Logeintrag» ──
+        # ── v1.66: Maschinengruppen (gleiche Einweisung); Tabelle machine_groups entsteht über create_all ──
+        await _add_column_if_missing(conn, "machines", "group_id", "INTEGER NULL DEFAULT NULL")
+        await _extend_enum_if_needed(conn, "activity_log", "type", [
+            "machine_group_created", "machine_group_updated", "machine_group_deleted",
+        ])
+
+        # ── v1.67: Externe Schaltungen/Ausfälle der Stecker im Log, Automationen mit Auslöser «Logeintrag» ──
         # (Tabellen plug_states und rule_event_cursor entstehen über create_all)
         await _extend_enum_if_needed(conn, "activity_log", "type", [
             "plug_external_on", "plug_external_off", "plug_unreachable", "plug_reachable",

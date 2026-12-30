@@ -361,6 +361,19 @@ In der Maschinen-Ansicht steht zusätzlich **☑ Mehrfachauswahl** zur Verfügun
 
 > **Anwendungsfall:** Neue Maschine erfasst → Mehrfachauswahl → alle Lab Manager und Grundmitglieder auf einmal berechtigen.
 
+### 6.4 Maschinengruppen
+
+Eine Maschinengruppe fasst Maschinen zusammen, für die **dieselbe Einweisung** gilt, zum Beispiel «Prusa Mini». So lässt sich ein Gast für alle auf einmal berechtigen.
+
+**Gruppe anlegen** (ab Power-Manager): **Berechtigungen** → **⚙ Maschinengruppen** → **+ Neue Gruppe** → Name eingeben, Maschinen anhaken, speichern. Alternativ im Maschinenformular das Feld «Maschinengruppe» wählen (sichtbar, sobald es eine Gruppe gibt).
+
+**Gruppe anwenden:** In der Gast-Ansicht den Gast auswählen. Oben stehen die Gruppen mit dem Stand (z.B. «3 von 5»). **Berechtigen** oder **Entziehen** klicken und eine Begründung eingeben.
+
+- Gespeichert werden immer **einzelne Berechtigungen**. Ausnahmen für eine einzelne Maschine bleiben möglich.
+- Kommt eine Maschine neu in eine Gruppe, fragt SpaceCaptain, ob alle, die bereits die übrigen Maschinen benutzen dürfen, auch für die neue berechtigt werden sollen.
+- Wird eine Maschine aus der Gruppe entfernt oder die Gruppe gelöscht, bleiben die Berechtigungen bestehen.
+- Eine Maschine gehört zu höchstens einer Gruppe.
+
 ---
 
 ## 7. QR-System
@@ -532,7 +545,7 @@ Die Backup-Datei enthält:
 - Sitzungsaufzeichnungen
 - Komplettes Aktivitätslog
 - Wartungsintervalle und -protokolle
-- Kategorien, Standorte (Bereiche), Eigentümer und Akkus
+- Kategorien, Standorte (Bereiche), Eigentümer, Maschinengruppen und Akkus
 - Inventar (Möbel, Ebenen, Werkzeug mit Buchhaltungsfeldern, Standorte der Maschinen)
 
 ### Import (Wiederherstellung)
@@ -603,7 +616,7 @@ Es gibt drei Rollen, die **aufeinander aufbauen**: Jede Rolle kann alles, was di
 | Maschinen anzeigen und schalten (EIN/AUS) | ✅ | ✅ | ✅ |
 | Maschinen-Status ändern (Freigegeben / Gesperrt / In Wartung) | ✅ | ✅ | ✅ |
 | Maschinen anlegen, bearbeiten, löschen, QR neu generieren | ❌ | ✅ | ✅ |
-| CSV-Import; Kategorien, Standorte, Eigentümer verwalten | ❌ | ✅ | ✅ |
+| CSV-Import; Kategorien, Standorte, Eigentümer, Maschinengruppen verwalten | ❌ | ✅ | ✅ |
 | **Plug-Pool und Automationen** | | | |
 | Plug-Pool und Automationen ansehen | ✅ | ✅ | ✅ |
 | Plugs anlegen, bearbeiten, löschen, testen, zuweisen | ❌ | ✅ | ✅ |
