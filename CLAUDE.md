@@ -229,7 +229,7 @@ Die Einstellungs-Seite im Frontend ist als Hilfe-Layout organisiert (7 Kategorie
 - `_switch_emergency_plugs(plug1_id, plug2_id, action, db)` in `routers/emergency.py` lädt den Plug per ID aus der DB
 - `_auto_stop_plugs(plug1_id, plug2_id, duration_sec)` läuft als asyncio-Task und öffnet nach dem Sleep eine eigene DB-Session (`AsyncSessionLocal`) — die Request-Session ist zu diesem Zeitpunkt längst geschlossen
 
-**Backup-Besonderheit:** `emergency_plug_id`/`emergency_plug2_id` sind DB-interne IDs. Im Backup werden sie als `emergency_plug_ip_ref`/`emergency_plug2_ip_ref` (Plug-IP-Adresse) exportiert und beim Import nach Plug-Import wieder zu IDs aufgelöst. So bleibt ein Restore auf einer anderen Instanz korrekt.
+**Backup-Besonderheit:** `emergency_plug_id`/`emergency_plug2_id` sind DB-interne IDs. Im Backup werden sie als `emergency_plug_ip_ref`/`emergency_plug2_ip_ref` (Plug-IP-Adresse) exportiert und beim Import nach Plug-Import wieder zu IDs aufgelöst. So bleibt ein Restore auf einer anderen Instanz korrekt. Gleiches gilt für ntfy-Topics: `emergency_ntfy_topic_id` steht als `emergency_ntfy_topic_ref` im Backup, das Topic einer Automationsregel als `notify_topic` (jeweils der Topic-Name; `ntfy_topics.key` ist seit v1.28 meist leer und dient nur noch als Fallback für ältere Backups). Topics werden vor den Regeln importiert. Tests: `tests/test_backup_ntfy.py`.
 
 ## Rollen
 

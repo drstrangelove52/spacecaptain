@@ -79,8 +79,10 @@ async def _build_export_data(db: AsyncSession) -> dict:
     group_by_id   = {g.id: g.name      for g in groups}
 
     plug_by_id = {p.id: p.plug_ip for p in plugs}
+    topic_by_id = {t.id: t.topic for t in ntfy_topics}
 
-    # Settings: emergency_plug_id/-2_id als IP-Referenz exportieren (DB-IDs sind instanzspezifisch).
+    # Settings: emergency_plug_id/-2_id als IP-Referenz und emergency_ntfy_topic_id als Topic-Name
+    # exportieren (DB-IDs sind instanzspezifisch).
     # backup_remote_password/-private_key/-key_passphrase bewusst NICHT exportiert: anders als die
     # übrigen Secrets (ntfy_token, ts_authkey, mcp_api_token) wären das die Zugangsdaten zu genau dem
     # Zielsystem, auf dem diese Backup-Datei landet — ein Leak würde alle bisherigen und künftigen
@@ -90,13 +92,14 @@ async def _build_export_data(db: AsyncSession) -> dict:
         col.key: getattr(cfg, col.key)
         for col in inspect(SystemSettings).mapper.column_attrs
         if col.key not in (
-            "id", "emergency_plug_id", "emergency_plug2_id",
+            "id", "emergency_plug_id", "emergency_plug2_id", "emergency_ntfy_topic_id",
             "backup_remote_password", "backup_remote_private_key", "backup_remote_key_passphrase",
             "backup_remote_last_status", "backup_remote_last_message", "backup_remote_last_at",
         )
     }
     _settings_dict["emergency_plug_ip_ref"]  = plug_by_id.get(cfg.emergency_plug_id)  if cfg.emergency_plug_id  else None
     _settings_dict["emergency_plug2_ip_ref"] = plug_by_id.get(cfg.emergency_plug2_id) if cfg.emergency_plug2_id else None
+    _settings_dict["emergency_ntfy_topic_ref"] = topic_by_id.get(cfg.emergency_ntfy_topic_id)
 
     return {
         "version": "3.0",
@@ -227,6 +230,7 @@ async def _build_export_data(db: AsyncSession) -> dict:
             "name":              r.name,
             "action_type":       r.action_type,
             "target_machine_qr": machine_by_id.get(r.target_machine_id),
+            "notify_topic":      topic_by_id.get(r.notify_topic_id),
             "notify_topic_key":  next((t.key for t in ntfy_topics if t.id == r.notify_topic_id), None),
             "notify_message":    r.notify_message,
             "off_delay_sec":     r.off_delay_sec,
@@ -691,11 +695,55 @@ async def _do_import(payload: dict, db: AsyncSession, overwrite: bool = False, s
 
     await db.flush()
 
+    # ── ntfy Topics ───────────────────────────────────────
+    # Vor den Automationsregeln, die darauf verweisen. `key` ist seit v1.28 meist leer, deshalb wird
+    # auch über Topic und Titel abgeglichen; genauere Treffer zuerst, jedes Topic nur einmal.
+    free_topics = list((await db.execute(select(NtfyTopic).order_by(NtfyTopic.id))).scalars().all())
+    topic_by_key  = {t.key: t for t in free_topics if t.key}
+    topic_by_name = {t.topic: t for t in free_topics}
+    backup_topics = payload.get("ntfy_topics", [])
+    matched_topics = {}
+    for same in (
+        lambda t, row: t.get("key") and t["key"] == row.key,
+        lambda t, row: (t["topic"], t["title"]) == (row.topic, row.title),
+        lambda t, row: t["topic"] == row.topic,
+    ):
+        for i, t in enumerate(backup_topics):
+            row = None if i in matched_topics else next((r for r in free_topics if same(t, r)), None)
+            if row:
+                matched_topics[i] = row
+                free_topics.remove(row)
+    for i, t in enumerate(backup_topics):
+        row = matched_topics.get(i)
+        if row is None:
+            row = NtfyTopic(key=t.get("key"), topic=t["topic"],
+                            title=t["title"], description=t.get("description"))
+            db.add(row)
+            stats["ntfy_topics"] += 1
+        elif overwrite:
+            row.topic = t["topic"]; row.title = t["title"]
+            row.description = t.get("description")
+            stats["updated"] += 1
+        else:
+            stats["skipped"] += 1
+        topic_by_name[t["topic"]] = row
+        if t.get("key"):
+            topic_by_key[t["key"]] = row
+    await db.flush()
+
+    # Notfall-Alarm: Topic-Name → ID. Ältere Backups enthalten nur die rohe ID (oben schon gesetzt);
+    # sie bleibt nur, wenn es dazu ein Topic gibt.
+    _cfg = await get_system_settings(db)
+    if "emergency_ntfy_topic_ref" in _es:
+        _topic = topic_by_name.get(_es["emergency_ntfy_topic_ref"])
+        _cfg.emergency_ntfy_topic_id = _topic.id if _topic else None
+    elif _es.get("emergency_ntfy_topic_id") and not await db.get(NtfyTopic, _es["emergency_ntfy_topic_id"]):
+        _cfg.emergency_ntfy_topic_id = None
+
     # ── Automationsregeln ─────────────────────────────────
     existing_rule_names = {
         r.name for r in (await db.execute(select(AutomationRule))).scalars().all()
     }
-    ntfy_topic_map = {t.key: t.id for t in (await db.execute(select(NtfyTopic))).scalars().all()}
     from datetime import time as _Time
     for r in payload.get("automation_rules", []):
         action_type = r.get("action_type", "machine")
@@ -706,12 +754,13 @@ async def _do_import(payload: dict, db: AsyncSession, overwrite: bool = False, s
         name = r.get("name") or ""
         if name and name in existing_rule_names:
             stats["skipped"] += 1; continue
-        notify_topic_id = ntfy_topic_map.get(r.get("notify_topic_key")) if r.get("notify_topic_key") else None
+        # Ältere Backups kennen nur notify_topic_key
+        notify_topic = topic_by_name.get(r.get("notify_topic")) or topic_by_key.get(r.get("notify_topic_key"))
         rule = AutomationRule(
             name=name,
             action_type=action_type,
             target_machine_id=tgt_mid,
-            notify_topic_id=notify_topic_id,
+            notify_topic_id=notify_topic.id if notify_topic else None,
             notify_message=r.get("notify_message"),
             off_delay_sec=r.get("off_delay_sec", 0),
             enabled=r.get("enabled", True),
@@ -920,24 +969,6 @@ async def _do_import(payload: dict, db: AsyncSession, overwrite: bool = False, s
             created_at=datetime.fromisoformat(a["created_at"]) if a.get("created_at") else datetime.utcnow(),
         ))
         stats["announcements"] += 1
-
-    # ── ntfy Topics ───────────────────────────────────────
-    existing_topics = {t.key: t for t in (await db.execute(select(NtfyTopic))).scalars().all()}
-    for t in payload.get("ntfy_topics", []):
-        if t.get("key") in existing_topics:
-            if overwrite:
-                row = existing_topics[t["key"]]
-                row.topic = t["topic"]; row.title = t["title"]
-                row.description = t.get("description")
-                stats["updated"] += 1
-            else:
-                stats["skipped"] += 1
-            continue
-        db.add(NtfyTopic(
-            key=t["key"], topic=t["topic"],
-            title=t["title"], description=t.get("description"),
-        ))
-        stats["ntfy_topics"] += 1
 
     # ── Inventar (Lagerorte, Werkzeug, Platzierung) ───────
     # Neue Sektion → fehlt sie in älteren Backups, wird sie übersprungen (Kompatibilitätsregel).
