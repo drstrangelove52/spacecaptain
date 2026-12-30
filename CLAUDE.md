@@ -42,6 +42,7 @@ backend/app/
   routers/categories.py      — Maschinenkategorien CRUD
   routers/locations.py       — Maschinenstandorte CRUD
   routers/owners.py          — Maschinen-Eigentümer CRUD (Lookup-Tabelle wie locations.py)
+  routers/machine_groups.py  — Maschinengruppen CRUD (gleiche Einweisung, nur Abkürzung beim Vergeben)
   routers/batteries.py       — Akku-Verwaltung CRUD (eigene Seite im Frontend, kein Machine-Bezug)
   routers/guest_auth.py      — Gast-Zugang inkl. Raum-Sperre
   routers/inventory.py       — Inventar-Modul (Bereiche, Möbel/Ebenen/Plätze, Werkzeug, Suche, Etiketten, Maschinen-Standort)
@@ -84,7 +85,7 @@ Migrationen laufen **bei jedem Backend-Start** in `backend/app/services/migrate.
 - Neue Top-Level-Sektionen mit `payload.get("sektion", [])` lesen
 - Nie `payload["key"]` ohne Existenzprüfung
 
-**Was ist im Backup enthalten:** Einstellungen (inkl. Währung), Benutzer (inkl. `login_token`), Gäste (inkl. `login_token`/`pending_approval`), Maschinen (inkl. Kaufdatum/Neuwert/Eigentümer/`total_hours`), Plug-Pool, Berechtigungen, Sessions, Aktivitätslog, Wartungsintervalle, Wartungshistorie, Aushänge, ntfy-Topics, Automationsregeln, Kategorien, Standorte, Eigentümer, Akkus, Inventar (Sektion `inventory`, siehe Abschnitt «Inventar-Modul»).
+**Was ist im Backup enthalten:** Einstellungen (inkl. Währung), Benutzer (inkl. `login_token`), Gäste (inkl. `login_token`/`pending_approval`), Maschinen (inkl. Kaufdatum/Neuwert/Eigentümer/`total_hours`), Plug-Pool, Berechtigungen, Sessions, Aktivitätslog, Wartungsintervalle, Wartungshistorie, Aushänge, ntfy-Topics, Automationsregeln, Kategorien, Standorte, Eigentümer, Maschinengruppen, Akkus, Inventar (Sektion `inventory`, siehe Abschnitt «Inventar-Modul»).
 
 **`total_hours`-Falle (behoben):** War zwar im Export enthalten, wurde beim Restore aber nie direkt zurückgeschrieben — nur indirekt aus `sessions` rekonstruiert (`hours_accumulator`, greift nur wenn `total_hours == 0.0`). Bei Overwrite auf eine bestehende Maschine blieb der alte Wert also stehen. Jetzt in beiden Machine-Restore-Zweigen direkt gesetzt (`m.get("total_hours", ...)`); die Session-Rekonstruktion bleibt als Fallback nur noch für sehr alte Backups (vor Einführung von `total_hours` im Export) relevant.
 
@@ -247,7 +248,7 @@ Drei Stufen: `manager` < `power_manager` < `admin`.
 | Maschinen: anzeigen, schalten (EIN/AUS) | ✓ | ✓ | ✓ |
 | Maschinen: Status ändern (Freigegeben/Gesperrt/In Wartung, `POST /machines/{id}/status`) | ✓ | ✓ | ✓ |
 | Maschinen: anlegen, bearbeiten, löschen, QR neu generieren | ✗ | ✓ | ✓ |
-| Maschinen: CSV-Import, Kategorien, Standorte verwalten | ✗ | ✓ | ✓ |
+| Maschinen: CSV-Import, Kategorien, Standorte, Maschinengruppen verwalten | ✗ | ✓ | ✓ |
 | Plug-Pool: anzeigen | ✓ | ✓ | ✓ |
 | Plug-Pool: anlegen, bearbeiten, löschen, testen, zuweisen | ✗ | ✓ | ✓ |
 | Automationen: anzeigen | ✓ | ✓ | ✓ |
@@ -279,6 +280,15 @@ Alle übrigen Endpoints ohne `Depends()`-Auth sind bewusst so: Login-Flows (`/au
 `services/login_guard.py` zählt Fehlversuche im Arbeitsspeicher (je Client-IP: 30 als Flut-Schutz, je Kennung: 8, Fenster 10 Minuten); danach antworten die Login-Endpoints (`/auth/login`, `/auth/token`, `/auth/login-by-token`, `/guest/login`, `/guest/login-by-token`) mit 429. Das Erreichen der Sperre wird einmalig als `login_blocked` geloggt, ein erfolgreicher Login setzt die Kennung zurück. Die Kennung wird zusätzlich zur IP gezählt, weil `X-Forwarded-For` vom Client gesetzt werden kann. Der Zustand geht beim Neustart verloren (bewusst). **Entsperren:** `GET /auth/lockouts` und `POST /auth/unlock` (`{kind: user|guest|ip, value}`) stehen jedem angemeldeten Lab Manager offen; in den Listen «Gäste» und «Lab Manager» erscheint bei gesperrten Konten «🔒 gesperrt» mit Knopf «Entsperren» (Log: `login_unlocked`). Kein Backend-Neustart nötig. Login-Token für Gäste erzeugen/widerrufen wird als `guest_login_token_created`/`-revoked` geloggt. Der Notfall-Token wird mit `secrets.compare_digest` verglichen. Der tote Router `schedules.py` (nie eingebunden) wurde entfernt.
 
 **Gast-Token nicht in der URL:** Die Gast-App (`index.html`) schickt das Gast-JWT bei GET/DELETE-Aufrufen (`/guest/my`, `/queue/*`) im `Authorization: Bearer`-Header; POSTs tragen es im Body. `bearer_or_query()` (`services/auth.py`) nimmt zuerst den Header und fällt auf `?access_token=` zurück, damit noch geladene ältere Seiten bis zum Neuladen weiterlaufen. Neue Gast-Endpoints sollten den Header nutzen, nie die URL.
+
+## Maschinengruppen (Migration v1.66)
+
+Eine Gruppe (`machine_groups`, `machines.group_id` ohne DB-FK, höchstens eine je Maschine) fasst Maschinen mit **derselben Einweisung** zusammen. Bewusst **kein Rollenmodell**: Gruppen sind nur eine Abkürzung beim Vergeben, massgebend bleiben die Einträge in `permissions`. Die Zugangsprüfung (`guest_auth.py`, `queue.py`) wertet Gruppen nie aus, und es gibt keine Gästegruppen.
+
+- `POST /permissions/access` (`{guest_ids, machine_ids, access, comment}`, ab Manager) setzt den Zugang für mehrere Gäste und Maschinen, ändert nur Abweichungen und loggt je Paar (nötig für `/permissions/history`). Maschine mit Schulungspflicht: Zugang = Eintrag vorhanden. Offene Maschine: kein Zugang = Eintrag mit `is_blocked`; ein blosses Löschen des Eintrags würde den Zugang wieder öffnen.
+- Frontend (`labmanager.html`): `_permGroupRows()`/`applyGroup()` in der Gast-Ansicht, `showGroupsModal()`/`editGroup()` (Power-Manager), `offerGroupPermissions()` fragt nach dem Hinzufügen einer Maschine, ob alle mit Zugang zu den übrigen Gruppenmaschinen auch für sie berechtigt werden sollen (nie automatisch).
+- Backup: `machine_groups` + `group_name` je Maschine; fehlt `group_name` (ältere Backups), bleibt die Zuordnung beim Overwrite bestehen.
+- Tests: `tests/test_machine_groups.py`.
 
 ## Berechtigungshistorie (UI)
 
@@ -392,6 +402,8 @@ MCP-Server   →  X-MCP-Key: TOKEN             →  Backend (require_mcp prüft 
 Der Token lebt ausschliesslich in der DB (`system_settings.mcp_api_token`) und wird im UI verwaltet (Einstellungen → Claude MCP). `mcp_server` lädt ihn beim eigenen Start selbst über einen internen Bootstrap-Endpoint (`GET /api/mcp/bootstrap-token` in `mcp_api.py`, `_bootstrap()` in `mcp_server/main.py`) — dieser Endpoint ist von aussen über nginx blockiert (`return 403` in `proxy.conf`), nur containerintern erreichbar. **Keine `MCP_BACKEND_KEY`-Variable in `.env`** — falls das irgendwo referenziert wird (z.B. in älteren Notizen), ist das veraltet.
 
 **Settings-DB:** `mcp_enabled` (Schalter) und `mcp_api_token` (generierter Wert, im UI direkt als Token für die Claude-Code/Desktop-Konfiguration verwendbar). Migration v1.37 in `migrate.py`.
+
+**«Ausgeführt von»:** `system_settings.mcp_user_id` (Einstellungen → Claude MCP) ist der Lab Manager, unter dem MCP-Aktionen laufen. Jeder `log_svc.log()`-Aufruf in `mcp_api.py` muss ihn als `user_id` mitgeben (`_mcp_user_id(db)`). Gast sperren über MCP = `is_active` (Guest hat kein `is_blocked`). `tests/test_mcp_api.py` ruft jeden GET-Endpunkt mit Daten auf.
 
 **Neue Tools:** in `mcp_server/main.py` als `@mcp.tool()` + passenden Endpunkt in `mcp_api.py` mit `Depends(require_mcp)`.
 

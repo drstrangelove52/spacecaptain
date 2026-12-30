@@ -5,7 +5,7 @@ from typing import List, Optional
 
 from app.database import get_db
 from app.models import User, Guest, Machine, Permission, ActivityLog, LogType
-from app.schemas import PermissionOut
+from app.schemas import AccessPayload, PermissionOut
 from app.services.auth import get_current_user
 from app.services import logger as log_svc
 
@@ -127,6 +127,56 @@ async def revoke_permission(
         meta={"comment": comment} if comment else None,
     )
     return {"ok": True}
+
+
+@router.post("/access")
+async def set_access(
+    payload: AccessPayload,
+    db: AsyncSession = Depends(get_db),
+    current: User = Depends(get_current_user),
+):
+    """Zugang für mehrere Gäste und Maschinen setzen (z.B. eine Maschinengruppe). Ändert nur, was noch nicht passt.
+
+    Maschine mit Schulungspflicht: Zugang = Eintrag vorhanden. Offene Maschine: kein Zugang = gesperrter Eintrag.
+    """
+    guests   = (await db.execute(select(Guest).where(Guest.id.in_(payload.guest_ids)))).scalars().all()
+    machines = (await db.execute(select(Machine).where(Machine.id.in_(payload.machine_ids)))).scalars().all()
+    if len(guests) != len(set(payload.guest_ids)) or len(machines) != len(set(payload.machine_ids)):
+        raise HTTPException(404, "Gast oder Maschine nicht gefunden")
+    perms = {(p.guest_id, p.machine_id): p for p in (await db.execute(select(Permission).where(
+        Permission.guest_id.in_(payload.guest_ids), Permission.machine_id.in_(payload.machine_ids)))).scalars().all()}
+
+    changed = []
+    for guest in guests:
+        for machine in machines:
+            perm = perms.get((guest.id, machine.id))
+            has = not perm.is_blocked if perm else not machine.training_required
+            if has == payload.access:
+                continue
+            if payload.access == (not machine.training_required):
+                await db.delete(perm)           # zurück zum Normalzustand der Maschine
+            elif perm:
+                perm.is_blocked = not payload.access
+                perm.granted_by = current.id
+            else:
+                db.add(Permission(guest_id=guest.id, machine_id=machine.id, granted_by=current.id,
+                                  is_blocked=not payload.access))
+            changed.append((guest, machine))
+    await db.commit()
+
+    comment = (payload.comment or "").strip()
+    for guest, machine in changed:              # je Paar ein Eintrag, sonst fehlt er in der Berechtigungshistorie
+        if payload.access:
+            msg = f"Berechtigung erteilt: {guest.name} → {machine.name}"
+        else:
+            msg = f"{'Berechtigung entzogen' if machine.training_required else 'Zugang gesperrt'}: {guest.name} → {machine.name}"
+        await log_svc.log(
+            db, LogType.permission_granted if payload.access else LogType.permission_revoked,
+            msg + (f" — {comment}" if comment else ""),
+            guest_id=guest.id, machine_id=machine.id, user_id=current.id,
+            meta={"comment": comment} if comment else None,
+        )
+    return {"ok": True, "changed": len(changed)}
 
 
 @router.post("/bulk")

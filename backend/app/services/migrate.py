@@ -661,6 +661,12 @@ async def run_migrations(engine: AsyncEngine) -> None:
         # ── v1.65: Akkus können einen Platz im Inventar haben (ohne DB-Fremdschlüssel) ──
         await _add_column_if_missing(conn, "batteries", "position_id", "INTEGER NULL DEFAULT NULL")
 
+        # ── v1.66: Maschinengruppen (gleiche Einweisung); Tabelle machine_groups entsteht über create_all ──
+        await _add_column_if_missing(conn, "machines", "group_id", "INTEGER NULL DEFAULT NULL")
+        await _extend_enum_if_needed(conn, "activity_log", "type", [
+            "machine_group_created", "machine_group_updated", "machine_group_deleted",
+        ])
+
     log.info("Migrationen abgeschlossen")
 
 

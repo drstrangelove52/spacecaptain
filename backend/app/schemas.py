@@ -129,6 +129,7 @@ class MachineBase(BaseModel):
     purchase_date: Optional[date] = None
     value_new: Optional[float] = None
     owner_id: Optional[int] = None
+    group_id: Optional[int] = None
 
 class MachineCreate(MachineBase):
     pass
@@ -156,6 +157,7 @@ class MachineUpdate(BaseModel):
     purchase_date: Optional[date] = None
     value_new: Optional[float] = None
     owner_id: Optional[int] = None
+    group_id: Optional[int] = None
 
 class MachineOut(MachineBase):
     id: int
@@ -184,6 +186,14 @@ class PermissionOut(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+class AccessPayload(BaseModel):
+    """Zugang mehrerer Gäste zu mehreren Maschinen auf einmal setzen."""
+    guest_ids: list[int]
+    machine_ids: list[int]
+    access: bool
+    comment: Optional[str] = None
 
 
 # ── QR / Plug ─────────────────────────────────────────────
@@ -277,6 +287,23 @@ class MachineOwnerCreate(BaseModel):
 class MachineOwnerUpdate(BaseModel):
     name: Optional[str] = None
     sort_order: Optional[int] = None
+
+
+# ── Machine Groups ────────────────────────────────────────
+class MachineGroupOut(BaseModel):
+    id: int
+    name: str
+
+    class Config:
+        from_attributes = True
+
+class MachineGroupCreate(BaseModel):
+    name: str
+    machine_ids: list[int] = []
+
+class MachineGroupUpdate(BaseModel):
+    name: Optional[str] = None
+    machine_ids: Optional[list[int]] = None
 
 
 # ── Batteries ─────────────────────────────────────────────

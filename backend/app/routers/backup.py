@@ -16,7 +16,7 @@ from app.models import (
     ActivityLog, MachineSession, LogType, SessionEndedBy,
     MaintenanceInterval, MaintenanceRecord, SystemSettings, Announcement, NtfyTopic,
     Plug, MachinePlug, AutomationRule, RuleCondition, MachineLocation,
-    MachineOwner, Battery, MachineCategory,
+    MachineOwner, MachineGroup, Battery, MachineCategory,
 )
 from app.services.auth import require_admin
 from app.services.system_settings import get_system_settings
@@ -54,6 +54,7 @@ async def _build_export_data(db: AsyncSession) -> dict:
     categories    = (await db.execute(select(MachineCategory).order_by(MachineCategory.sort_order, MachineCategory.name))).scalars().all()
     locations     = (await db.execute(select(MachineLocation).order_by(MachineLocation.sort_order, MachineLocation.name))).scalars().all()
     owners        = (await db.execute(select(MachineOwner).order_by(MachineOwner.sort_order, MachineOwner.name))).scalars().all()
+    groups        = (await db.execute(select(MachineGroup).order_by(MachineGroup.name))).scalars().all()
     batteries     = (await db.execute(select(Battery).order_by(Battery.id))).scalars().all()
     battery_places = await inv_backup_svc.places_by_position(db)     # Platz als natürlicher Schlüssel, keine DB-ID
     plugs         = (await db.execute(select(Plug).order_by(Plug.id))).scalars().all()
@@ -75,6 +76,7 @@ async def _build_export_data(db: AsyncSession) -> dict:
     machine_by_id = {m.id: m.qr_token  for m in machines}
     user_by_id    = {u.id: u.email     for u in users}
     owner_by_id   = {o.id: o.name      for o in owners}
+    group_by_id   = {g.id: g.name      for g in groups}
 
     plug_by_id = {p.id: p.plug_ip for p in plugs}
 
@@ -120,6 +122,7 @@ async def _build_export_data(db: AsyncSession) -> dict:
             "name":       o.name,
             "sort_order": o.sort_order,
         } for o in owners],
+        "machine_groups": [{"name": g.name} for g in groups],
         "batteries": [{
             "name":          b.name,
             "manufacturer":  b.manufacturer,
@@ -169,6 +172,7 @@ async def _build_export_data(db: AsyncSession) -> dict:
             "purchase_date": m.purchase_date.isoformat() if m.purchase_date else None,
             "value_new": m.value_new,
             "owner_name": owner_by_id.get(m.owner_id) if m.owner_id else None,
+            "group_name": group_by_id.get(m.group_id),
         } for m in machines],
         "permissions": [{
             "guest_username":    guest_by_id.get(p.guest_id),
@@ -460,6 +464,19 @@ async def _do_import(payload: dict, db: AsyncSession, overwrite: bool = False, s
     await db.flush()
     owner_map = {o.name: o.id for o in (await db.execute(select(MachineOwner))).scalars().all()}
 
+    # ── Maschinengruppen ──────────────────────────────────
+    group_map = {g.name: g.id for g in (await db.execute(select(MachineGroup))).scalars().all()}
+    for g in payload.get("machine_groups", []):
+        if not g.get("name"):
+            continue
+        if g["name"] in group_map:
+            stats["skipped"] += 1
+            continue
+        db.add(MachineGroup(name=g["name"]))
+        stats["machine_groups"] = stats.get("machine_groups", 0) + 1
+    await db.flush()
+    group_map = {g.name: g.id for g in (await db.execute(select(MachineGroup))).scalars().all()}
+
     # ── Akkus ─────────────────────────────────────────────
     # b.get("value_new", b.get("price_new")): Altbackups (vor der Umbenennung
     # Neupreis -> Neuwert) haben noch den alten Schluessel "price_new".
@@ -609,6 +626,8 @@ async def _do_import(payload: dict, db: AsyncSession, overwrite: bool = False, s
                 row.purchase_date = date.fromisoformat(m["purchase_date"]) if m.get("purchase_date") else None
                 row.value_new = m.get("value_new")
                 row.owner_id = owner_map.get(m.get("owner_name")) if m.get("owner_name") else None
+                if "group_name" in m:            # ältere Backups kennen keine Gruppen: Zuordnung behalten
+                    row.group_id = group_map.get(m["group_name"])
                 row.total_hours = m.get("total_hours", row.total_hours)
                 stats["updated"] += 1
             else:
@@ -630,6 +649,7 @@ async def _do_import(payload: dict, db: AsyncSession, overwrite: bool = False, s
             purchase_date=date.fromisoformat(m["purchase_date"]) if m.get("purchase_date") else None,
             value_new=m.get("value_new"),
             owner_id=owner_map.get(m.get("owner_name")) if m.get("owner_name") else None,
+            group_id=group_map.get(m.get("group_name")),
             total_hours=m.get("total_hours", 0.0),
         ))
         stats["machines"] += 1
