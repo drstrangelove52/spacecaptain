@@ -39,7 +39,7 @@ backend/app/
   services/plug_monitor.py   — Plug-Watcher: externe Schaltungen und Ausfälle der Stecker erkennen
   services/backup_service.py — Backup-Logik, BACKUP_DIR, backup_watcher()
   services/remote_backup.py  — SFTP-Upload aufs externe NAS (Passwort/Key-Auth, paramiko)
-  routers/automations.py     — Regelwerk CRUD (action_type: machine|room_open|room_close|notify)
+  routers/automations.py     — Regelwerk CRUD (action_type: machine|machine_off|room_open|room_close|notify)
   routers/categories.py      — Maschinenkategorien CRUD
   routers/locations.py       — Maschinenstandorte CRUD
   routers/owners.py          — Maschinen-Eigentümer CRUD (Lookup-Tabelle wie locations.py)
@@ -92,7 +92,7 @@ Migrationen laufen **bei jedem Backend-Start** in `backend/app/services/migrate.
 
 **`login_token`-Restore-Verhalten:** Bei Overwrite auf einen bestehenden User/Gast wird `login_token` wie `password_hash` behandelt — `u.get("login_token", row.login_token)` statt direktem Zuweisen. Fehlt das Feld im Backup (ältere Backups vor diesem Fix), bleibt der aktuell aktive Token unangetastet statt auf `None` zurückgesetzt zu werden — sonst würde ein Restore mit altem Backup-Format ein aktives Token-Login (Magic-Link ohne Passwort) stillschweigend invalidieren.
 
-**Nicht im Backup (bewusst, transienter Laufzeitzustand statt Konfiguration):** `emergency_state` (aktueller Alarm-Status), `machine_queue` (aktuelle Warteliste), `plug_states` und `rule_event_cursor` (Stecker-Überwachung, Lesezeiger der Automationen). Legacy-Tabellen `device_schedules` und `machine_automations` sind seit der Migration auf `automation_rules`/`rule_conditions` inaktiv (kein Router mehr registriert) und daher ebenfalls nicht enthalten. Ebenfalls ausgeschlossen: `backup_remote_password`/`-private_key`/`-key_passphrase` sowie `backup_remote_last_status`/`-message`/`-at` (siehe unten) — erste Gruppe sind Secrets, deren Export ein zusätzliches Leak-Risiko wäre (Zugangsdaten zum eigenen Backup-Ziel), zweite Gruppe ist reiner Laufzeitstatus. Die übrigen `backup_remote_*`-Felder (`enabled`/`host`/`port`/`username`/`path`/`auth_type`) sind dagegen ganz normal enthalten, da nicht auf der Ausschlussliste — nur die Zugangsdaten selbst fehlen, nicht die Verbindungskonfiguration.
+**Nicht im Backup (bewusst, transienter Laufzeitzustand statt Konfiguration):** `emergency_state` (aktueller Alarm-Status), `machine_queue` (aktuelle Warteliste), `plug_states`, `rule_event_cursor` und `rule_states` (Stecker-Überwachung, Lesezeiger und Laufzustand der Automationen). Legacy-Tabellen `device_schedules` und `machine_automations` sind seit der Migration auf `automation_rules`/`rule_conditions` inaktiv (kein Router mehr registriert) und daher ebenfalls nicht enthalten. Ebenfalls ausgeschlossen: `backup_remote_password`/`-private_key`/`-key_passphrase` sowie `backup_remote_last_status`/`-message`/`-at` (siehe unten) — erste Gruppe sind Secrets, deren Export ein zusätzliches Leak-Risiko wäre (Zugangsdaten zum eigenen Backup-Ziel), zweite Gruppe ist reiner Laufzeitstatus. Die übrigen `backup_remote_*`-Felder (`enabled`/`host`/`port`/`username`/`path`/`auth_type`) sind dagegen ganz normal enthalten, da nicht auf der Ausschlussliste — nur die Zugangsdaten selbst fehlen, nicht die Verbindungskonfiguration.
 
 ### Externes SFTP-Backup (`services/remote_backup.py`, Migration v1.42)
 
@@ -128,12 +128,13 @@ Alle Tasks werden beim Shutdown mit `.cancel()` beendet.
 
 ## Automations-Regelwerk
 
-Jede Regel hat einen `action_type` (`machine` / `room_open` / `room_close` / `notify`) und beliebig viele AND-verknüpfte Bedingungen (`power`, `schedule`, `room_open`, `room_closed`, `session_active`) oder, nur bei `notify`, den Auslöser `log_event` (siehe unten).
+Jede Regel hat einen `action_type` (`machine` / `machine_off` / `room_open` / `room_close` / `notify`) und beliebig viele AND-verknüpfte Bedingungen (`power`, `power_low`, `schedule`, `room_open`, `room_closed`, `session_active`, `session_none`, `machine_active`, `machine_inactive`) oder, nur bei `notify`, den Auslöser `log_event` (siehe unten).
 
 **Zustandsautomat pro Regel:** `idle` → `on` → `countdown` → `idle`
 
 **Aktionstypen:**
 - `machine`: schaltet Ziel-Maschine (mit Plug) ein/aus, Nachlaufzeit möglich
+- `machine_off`: schaltet die Ziel-Maschine einmalig aus, nie wieder ein
 - `room_open` / `room_close`: feuert einmalig (idle → on), kein target_machine_id nötig
 - `notify`: sendet ntfy-Push an `notify_topic_id` mit `notify_message`, feuert einmalig
 
@@ -142,6 +143,14 @@ Jede Regel hat einen `action_type` (`machine` / `room_open` / `room_close` / `no
 - Wenn Bedingungen wieder falsch werden, wird nur der Rule-State auf `idle` zurückgesetzt
 - Das Zeitplan-Ende (`time_off`) schiesst den Raum/Notify **nicht** automatisch — setzt nur State zurück
 - Für zeitgesteuertes Öffnen **und** Schliessen braucht es zwei separate Regeln
+
+**Betriebs-Bedingungen:** `session_active`/`session_none` (irgendeine/keine Maschine), `machine_active`/`machine_inactive` (bestimmte, `source_machine_id`). Ausser bei `notify` zählen das Zielgerät und Sessions mit `session_source = "automation"` nicht mit, sonst halten sich die Geräte selbst oder gegenseitig am Laufen (war ein Fehler). Bei `room_close` zählen nur Maschinen mit `force_off_on_close`, damit ein langer Druck das Schliessen nicht verhindert. Weitere: `power_low` (unter `power_off_w`), Zeitplan über Mitternacht (`time_off < time_on`, Wochentag = Beginn).
+
+**Mindestdauer (v1.68):** `automation_rules.on_delay_sec`, Bedingungen müssen so lange ununterbrochen erfüllt sein; bei `log_event` ohne Wirkung.
+
+**Neustart (v1.68):** Der Zustand steht in `rule_states` (`_load_states`/`_save_states`, nicht im Backup), sonst blieb ein durch eine Regel eingeschaltetes Gerät nach einem Neustart an. Lebenszeichen in `rule_event_cursor.last_run_at`: Nach mehr als 10 Minuten Stillstand beginnen einmalige Aktionen neu, eingeschaltete Geräte kommen in den Nachlauf.
+
+**Deaktivieren:** `enabled = false` vergisst den Zustand (`_forget_rules`). Der Server schaltet das Zielgerät dabei **nicht** aus; das UI fragt nach (`_askReleaseTarget()`), auch beim Löschen. Tests: `tests/test_rule_session.py`.
 
 **Raum-Bedingung (`room_open`) ist bei Raum-Aktionen nicht sinnvoll** und im UI ausgefiltert.
 
@@ -171,6 +180,8 @@ Smart Plugs lassen sich mit der Taste am Gehäuse schalten. SpaceCaptain **melde
 - `force_off_on_close` Flag pro Maschine: beim Raumschluss werden nur Maschinen mit diesem Flag ausgeschaltet (z.B. Kaffeemaschine, Lötstation). 3D-Drucker laufen über Nacht weiter.
 - **Einschalten nur bei offenem Raum, auch für Lab Manager (Entscheidung):** `require_open()` in `services/room.py` (409) in `/machines/{id}/switch`, `/qr/plug/toggle` und MCP `switch_plug` (Plugs mit Maschine). Grund: eine nach dem Schliessen eingeschaltete Maschine würde `force_off_on_close` nicht mehr erfassen und unbemerkt anbleiben. Das UI fragt nach und öffnet mit `open_space=true` im selben Schritt. Ausschalten geht immer; Automationsregeln und der Test freier Plugs sind ausgenommen. Neue Schaltwege müssen dieselbe Prüfung haben.
 - Vor dem Schliessen zeigt das UI die eingeschalteten Maschinen (`/machines/live`, nur dort steht der Steckerzustand); `close_room()` gibt die Namen zurück, die sich nicht ausschalten liessen (Session läuft weiter, Log-Typ `error`). Tests: `tests/test_room_switch.py`.
+- **Entweder `force_off_on_close` oder Leerlauf-Automatik (Entscheidung):** Eine Maschine mit Stecker, die nach dem Schliessen weiterlaufen darf (3D-Druck), braucht `idle_power_w` und `idle_timeout_min`. `runs_unattended()` in `services/session.py`; `POST`/`PATCH /machines` lehnen sonst ab (400), `/plugs/{id}/assign` setzt als sichere Vorgabe `force_off_on_close`. Bestehende Maschinen werden nicht geändert, sondern auf der Maschinen-Seite und im Schliess-Dialog angemahnt (`_unattendedReason()`).
+- `check_idle()`: Lässt sich die Maschine nicht ausschalten, läuft die Session weiter und es wird jede Minute erneut versucht (früher galt sie als aus). Bei geschlossenem Raum auch für gesperrte Maschinen und solche in Wartung. Tests: `tests/test_idle_policy.py`.
 - Laufende Maschinen-Sessions ohne dieses Flag werden beim Raumschluss **nicht** unterbrochen (by design). Der Gast kann die Maschine noch ausschalten, neue Sessions sind aber gesperrt.
 - Gast-App: HTTP 403 vom Backend enthält `detail: "Raum ist geschlossen"` und wird im UI als eigenes Panel angezeigt (kein stiller Logout).
 

@@ -14,7 +14,15 @@ Bedingungstypen:
   schedule       – aktuelle Zeit im Fenster + richtiger Wochentag
   room_open      – system_settings.room_open == True
   room_closed    – system_settings.room_open == False
-  session_active – mind. eine Maschine hat aktive Session
+  power_low      – Quell-Maschine verbraucht weniger als power_off_w
+  session_active / session_none     – irgendeine / keine Maschine in Betrieb. Ausser bei Push zählen das Zielgerät
+                   und durch Regeln gestartete Sessions nicht mit, sonst hielten sich die Geräte selbst am Laufen.
+                   Beim Schliessen zählen nur Maschinen mit force_off_on_close
+  machine_active / machine_inactive – bestimmte Maschine in Betrieb / nicht in Betrieb
+
+on_delay_sec: Die Bedingungen müssen so lange ununterbrochen erfüllt sein, bevor die Regel auslöst.
+
+Der Zustand steht zusätzlich in rule_states, damit ein Neustart ihn nicht vergisst (siehe _load_states).
 
 Auslöser log_event (nur Aktion notify): die Regel reagiert auf neue Einträge im Aktivitätslog statt auf
 einen Zustand. Übrige Bedingungen der Regel müssen im Moment des Ereignisses wahr sein. Siehe _process_events().
@@ -26,7 +34,7 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select, func
 
-from app.models import ActivityLog, RuleEventCursor, AutomationRule, RuleCondition, Machine, MachineSession, LogType, SessionEndedBy, NtfyTopic
+from app.models import ActivityLog, RuleEventCursor, RuleState, AutomationRule, RuleCondition, Machine, MachineSession, LogType, SessionEndedBy, NtfyTopic
 from app.services.plug import get_plug_status, switch_all_machine_plugs
 from app.services.session import start_manager_session, end_session
 from app.services import logger as log_svc
@@ -41,6 +49,12 @@ log = logging.getLogger(__name__)
 _state:           dict[int, str]      = {}
 # {rule_id: datetime}  — wann Countdown begann
 _countdown_start: dict[int, datetime] = {}
+# {rule_id: datetime}  — seit wann alle Bedingungen erfüllt sind (Mindestdauer on_delay_sec)
+_met_since:       dict[int, datetime] = {}
+# {rule_id: (state, countdown_since, met_since)} — so zuletzt in rule_states gespeichert
+_saved:           dict[int, tuple]    = {}
+# Stand der Watcher länger still, zählt das nicht als blosser Neustart
+RESTART_GAP = timedelta(minutes=10)
 # {(rule_id, machine_id, log_type)}: datetime — letzte Push-Nachricht einer Ereignis-Regel (Sperrzeit)
 _last_event_push: dict[tuple, datetime] = {}
 
@@ -63,15 +77,20 @@ DEFAULT_EVENT_MESSAGE = "{ereignis}: {maschine} ({zeit})"   # ohne {meldung}: di
 
 async def rule_watcher(app):
     from app.database import AsyncSessionLocal
+    loaded = False
     while True:
         await asyncio.sleep(10)
         try:
             async with AsyncSessionLocal() as db:
+                if not loaded:
+                    await _load_states(db)
+                    loaded = True
                 settings  = await get_system_settings(db)
                 rules_res = await db.execute(
                     select(AutomationRule).where(AutomationRule.enabled == True)
                 )
                 rules = rules_res.scalars().all()
+                _forget_rules({r.id for r in rules})
                 event_conds = {c.rule_id: c for c in (await db.execute(
                     select(RuleCondition).where(RuleCondition.type == "log_event"))).scalars().all()}
                 try:
@@ -86,12 +105,74 @@ async def rule_watcher(app):
                         await _process(rule, settings, db)
                     except Exception as e:
                         log.error(f"Regel {rule.id} Fehler: {e}")
+                await _save_states(db)
         except Exception as e:
             log.error(f"Rule-Watcher Fehler: {e}")
 
 
-async def _evaluate_conditions(rule_id: int, state: str, room_open: bool, db) -> bool:
-    """Gibt True zurück wenn ALLE Bedingungen der Regel erfüllt sind (log_event wird separat geprüft)."""
+async def _load_states(db) -> None:
+    """Zustand nach einem Neustart übernehmen. Nach längerem Stillstand beginnen einmalige Aktionen neu (sonst fiele
+    z.B. das tägliche Öffnen aus); eingeschaltete Geräte kommen in den Nachlauf: je nach Bedingungen wieder ein oder aus."""
+    now    = datetime.utcnow()
+    cursor = await db.get(RuleEventCursor, 1)
+    short  = bool(cursor and cursor.last_run_at and now - cursor.last_run_at <= RESTART_GAP)
+    actions = {r.id: r.action_type for r in (await db.execute(select(AutomationRule))).scalars()}
+    for row in (await db.execute(select(RuleState))).scalars():
+        _saved[row.rule_id] = (row.state, row.countdown_since, row.met_since)
+        if short:
+            _state[row.rule_id] = row.state
+            if row.countdown_since:
+                _countdown_start[row.rule_id] = row.countdown_since
+            if row.met_since:
+                _met_since[row.rule_id] = row.met_since
+        elif actions.get(row.rule_id) == "machine" and row.state in ("on", "countdown"):
+            _state[row.rule_id] = "countdown"
+
+
+def _forget_rules(enabled_ids: set[int]) -> None:
+    """Deaktivierte und gelöschte Regeln beginnen beim Aktivieren wieder von vorne."""
+    for d in (_state, _countdown_start, _met_since):
+        for rule_id in [k for k in d if k not in enabled_ids]:
+            del d[rule_id]
+
+
+async def _save_states(db) -> None:
+    now     = datetime.utcnow()
+    current = {i: (_state.get(i, "idle"), _countdown_start.get(i), _met_since.get(i)) for i in {*_state, *_met_since}}
+    current = {i: v for i, v in current.items() if v != ("idle", None, None)}
+    for i in {*current, *_saved}:
+        if current.get(i) == _saved.get(i):
+            continue
+        row = await db.get(RuleState, i)
+        if i not in current:
+            if row:
+                await db.delete(row)
+            continue
+        if row is None:
+            row = RuleState(rule_id=i)
+            db.add(row)
+        row.state, row.countdown_since, row.met_since = current[i]
+    cursor = await db.get(RuleEventCursor, 1)
+    if cursor and (cursor.last_run_at is None or now - cursor.last_run_at >= timedelta(minutes=1)):
+        cursor.last_run_at = now
+    await db.commit()
+    _saved.clear()
+    _saved.update(current)
+
+
+def _in_schedule(c: RuleCondition, weekday: int, now_time) -> bool:
+    allowed = {int(d) for d in (c.days or "").split(",") if d.strip().isdigit()}
+    if c.time_on < c.time_off:
+        return weekday in allowed and c.time_on <= now_time < c.time_off
+    # Über Mitternacht: der Wochentag gilt für den Beginn des Fensters
+    yesterday = 7 if weekday == 1 else weekday - 1
+    return (weekday in allowed and now_time >= c.time_on) or (yesterday in allowed and now_time < c.time_off)
+
+
+async def _evaluate_conditions(rule_id: int, state: str, room_open: bool, db,
+                               action: str = "notify", target_id: int | None = None) -> bool:
+    """Gibt True zurück wenn ALLE Bedingungen der Regel erfüllt sind (log_event wird separat geprüft).
+    action/target_id bestimmen, welche Sessions mitzählen (siehe session_active)."""
     conds_res = await db.execute(
         select(RuleCondition).where(RuleCondition.rule_id == rule_id)
     )
@@ -104,7 +185,7 @@ async def _evaluate_conditions(rule_id: int, state: str, room_open: bool, db) ->
     now_time  = now_local.time().replace(second=0, microsecond=0)
 
     for c in conds:
-        if c.type == "power":
+        if c.type in ("power", "power_low"):
             if not c.source_machine_id:
                 return False
             src_res = await db.execute(select(Machine).where(Machine.id == c.source_machine_id))
@@ -115,16 +196,17 @@ async def _evaluate_conditions(rule_id: int, state: str, room_open: bool, db) ->
             power  = status.get("power_w")
             if power is None:
                 return False
+            if c.type == "power_low":
+                if power >= c.power_off_w:
+                    return False
+                continue
             # Hysterese: höhere Schwelle zum Einschalten, niedrigere zum Halten
             threshold = c.power_on_w if state == "idle" else c.power_off_w
             if power < threshold:
                 return False
 
         elif c.type == "schedule":
-            allowed = {int(d) for d in c.days.split(",") if d.strip().isdigit()}
-            if weekday not in allowed:
-                return False
-            if not (c.time_on <= now_time < c.time_off):
+            if not _in_schedule(c, weekday, now_time):
                 return False
 
         elif c.type == "room_open":
@@ -135,12 +217,23 @@ async def _evaluate_conditions(rule_id: int, state: str, room_open: bool, db) ->
             if room_open:
                 return False
 
-        elif c.type == "session_active":
-            cnt_res = await db.execute(
-                select(func.count()).select_from(Machine)
-                .where(Machine.session_started_at != None)
-            )
-            if (cnt_res.scalar() or 0) == 0:
+        elif c.type in ("session_active", "session_none"):
+            active = select(func.count()).select_from(Machine).where(Machine.session_started_at.is_not(None))
+            if action != "notify":
+                by_rule = select(MachineSession.machine_id).where(
+                    MachineSession.ended_at.is_(None), MachineSession.session_source == "automation")
+                active = active.where(Machine.id.not_in(by_rule))
+                if action == "room_close":
+                    # Was nach dem Schliessen weiterlaufen darf (langer 3D-Druck), hindert das Schliessen nicht
+                    active = active.where(Machine.force_off_on_close.is_(True))
+                if target_id is not None:
+                    active = active.where(Machine.id != target_id)
+            if bool((await db.execute(active)).scalar()) != (c.type == "session_active"):
+                return False
+
+        elif c.type in ("machine_active", "machine_inactive"):
+            src = (await db.execute(select(Machine).where(Machine.id == c.source_machine_id))).scalar_one_or_none()
+            if not src or bool(src.session_started_at) != (c.type == "machine_active"):
                 return False
 
     return True
@@ -244,9 +337,17 @@ async def _send_rule_notification(rule: AutomationRule, settings, db, event: Act
 async def _process(rule: AutomationRule, settings, db) -> None:
     state   = _state.get(rule.id, "idle")
     now     = datetime.utcnow()
-    all_met = await _evaluate_conditions(rule.id, state, settings.room_open, db)
+    action  = rule.action_type or "machine"
+    all_met = await _evaluate_conditions(rule.id, state, settings.room_open, db,
+                                         action=action, target_id=rule.target_machine_id)
 
-    action = rule.action_type or "machine"
+    # Mindestdauer: erst auslösen, wenn die Bedingungen lange genug ununterbrochen erfüllt sind
+    if all_met and state == "idle" and rule.on_delay_sec:
+        since = _met_since.setdefault(rule.id, now)
+        if (now - since).total_seconds() < rule.on_delay_sec:
+            _state[rule.id] = "idle"
+            return
+    _met_since.pop(rule.id, None)
 
     # ── Raum-Aktionen (einmalig feuern, kein Countdown) ──────────────────────
     if action in ("room_open", "room_close"):
@@ -267,6 +368,27 @@ async def _process(rule: AutomationRule, settings, db) -> None:
         if all_met and state == "idle":
             await _send_rule_notification(rule, settings, db)
             _state[rule.id] = "on"
+        elif not all_met and state == "on":
+            _state[rule.id] = "idle"
+        return
+
+    # ── Maschine ausschalten (einmalig, schaltet nie wieder ein) ──────────────
+    if action == "machine_off":
+        if all_met and state == "idle":
+            tgt = (await db.execute(select(Machine).where(Machine.id == rule.target_machine_id))).scalar_one_or_none()
+            if not tgt:
+                return
+            if not tgt.session_started_at and (await get_plug_status(tgt)).get("on") is False:
+                _state[rule.id] = "on"                     # schon aus: nichts zu tun, nichts zu loggen
+                return
+            ok, msg = await switch_all_machine_plugs(tgt, "off", db)
+            if not ok:
+                log.warning(f"Regel {rule.id}: Ausschalten fehlgeschlagen — {msg}")
+                return                                     # bleibt idle → nächster Versuch in 10 s
+            _state[rule.id] = "on"
+            await log_svc.log(db, LogType.rule_off, f"Regel '{rule.name}': {tgt.name} AUS", machine_id=tgt.id)
+            if tgt.session_started_at:
+                await end_session(db, tgt, ended_by=SessionEndedBy.system)
         elif not all_met and state == "on":
             _state[rule.id] = "idle"
         return
@@ -329,5 +451,7 @@ def get_rule_states() -> dict:
         countdown_sec = None
         if state == "countdown" and rule_id in _countdown_start:
             countdown_sec = round((now - _countdown_start[rule_id]).total_seconds())
-        result[rule_id] = {"state": state, "countdown_sec": countdown_sec}
+        met = _met_since.get(rule_id)
+        result[rule_id] = {"state": state, "countdown_sec": countdown_sec,
+                           "met_sec": round((now - met).total_seconds()) if met else None}
     return result

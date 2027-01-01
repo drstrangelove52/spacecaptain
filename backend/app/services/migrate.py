@@ -676,6 +676,10 @@ async def run_migrations(engine: AsyncEngine) -> None:
         await _add_column_if_missing(conn, "rule_conditions", "any_machine", "TINYINT(1) NOT NULL DEFAULT 0")
         await _add_column_if_missing(conn, "automation_rules", "cooldown_sec", "INT NOT NULL DEFAULT 300")
 
+        # ── v1.68: Automationen: Mindestdauer der Bedingungen, Zustand übersteht Neustart (rule_states über create_all) ──
+        await _add_column_if_missing(conn, "automation_rules", "on_delay_sec", "INT NOT NULL DEFAULT 0")
+        await _add_column_if_missing(conn, "rule_event_cursor", "last_run_at", "DATETIME DEFAULT NULL")
+
     log.info("Migrationen abgeschlossen")
 
 

@@ -195,7 +195,7 @@ Jede Maschine wird als Karte angezeigt mit:
    - **Status** — Online / Offline / Wartung
    - **Kommentar** *(optional)* — Wird dem Gast bei der Anmeldung angezeigt (z. B. Sicherheitshinweise)
 3. **Smart Plug** konfigurieren (optional, siehe [Smarte Steckdosen](#14-smarte-steckdosen))
-4. **Leerlauferkennung** konfigurieren (optional):
+4. **Leerlauf-Automatik** konfigurieren (Pflicht, wenn «Bei Raumschluss ausschalten» deaktiviert ist):
    - **Leerlauf-Schwellwert (W)** — Unter diesem Wert gilt die Maschine als im Leerlauf
    - **Leerlauf-Timeout (Min)** — Nach dieser Zeit im Leerlauf wird automatisch abgeschaltet
 5. **Speichern** klicken
@@ -218,6 +218,8 @@ Beim **Schliessen** (Dashboard) erscheint eine Liste, falls noch Maschinen einge
 
 - **Werden ausgeschaltet:** alle mit «Bei Raumschluss ausschalten»
 - **Laufen weiter:** die übrigen, z. B. ein Druck über Nacht. Ankreuzen, was auch ausgeschaltet werden soll.
+
+**Langer 3D-Druck:** Beim Drucker «Bei Raumschluss ausschalten» deaktivieren. Dafür verlangt SpaceCaptain eine **Leerlauf-Automatik**: Der Druck läuft fertig, danach schaltet sich der Drucker ab. Die Leerlaufleistung muss über dem Standby-Verbrauch und unter dem Verbrauch beim Drucken liegen, das Timeout länger sein als Pausen im Druck. Maschinen ohne diese Absicherung nennt die Seite **Maschinen** zuoberst.
 
 Lässt sich eine Maschine nicht ausschalten, wird sie danach genannt: bitte vor Ort prüfen.
 
@@ -540,6 +542,26 @@ Die Wartungshistorie zeigt alle durchgeführten Wartungen mit: Intervallname, Ma
 1. Auf das entsprechende Intervall klicken → **Als erledigt markieren**
 2. Optional: Notiz eingeben
 3. **Speichern** — Der Zähler wird zurückgesetzt, der nächste Fälligkeitstermin berechnet
+
+---
+
+## 10a. Automationen *(Power-Manager und Admin)*
+
+Eine Regel führt eine **Aktion** aus, sobald **alle** ihre Bedingungen erfüllt sind: eine Maschine einschalten (solange die Bedingungen gelten) oder ausschalten, den Makerspace öffnen oder schliessen, eine Push-Nachricht senden.
+
+Mit **Erst auslösen nach** müssen die Bedingungen eine Zeit lang ununterbrochen erfüllt sein. Ein Zeitplan darf über Mitternacht gehen; der Wochentag gilt für den Beginn.
+
+| Ziel | Aktion | Bedingungen |
+|---|---|---|
+| Schliessen ging vergessen | Makerspace schliessen | Zeitplan 20:00–06:00 + Keine Maschine in Betrieb, nach 60 Minuten |
+| Etwas läuft nach dem Schliessen | Push-Nachricht | Maschine in Betrieb + Makerspace geschlossen |
+| Druck fertig | Push-Nachricht | Prusa XL in Betrieb + Leistung unter 20 W, nach 5 Minuten |
+| Lötstation nachts aus | Maschine ausschalten | Zeitplan 22:00–06:00 |
+| Absaugung läuft mit | Maschine einschalten | Maschine in Betrieb, mit Nachlaufzeit |
+
+Beim Schliessen zählen nur Maschinen mit «Bei Raumschluss ausschalten». Ein langer 3D-Druck hindert das Schliessen also nicht.
+
+**Deaktivieren statt löschen:** Mit **⏸ Deaktivieren** bleibt die Regel mit allen Einstellungen erhalten, wird aber nicht ausgeführt, bis du sie wieder aktivierst. Ist ein Gerät gerade durch die Regel eingeschaltet, fragt SpaceCaptain, ob es ausgeschaltet werden soll.
 
 ---
 

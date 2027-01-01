@@ -33,7 +33,7 @@ def _local_iso(dt):
     from datetime import timezone
     return dt.replace(tzinfo=timezone.utc).astimezone(APP_TIMEZONE).isoformat()
 from app.services.session import idle_since_global, external_session_machine_ids
-from app.services.session import start_session, end_session, start_manager_session
+from app.services.session import start_session, end_session, start_manager_session, runs_unattended
 from app.models import Guest, MachineSession, SessionEndedBy
 
 router = APIRouter(prefix="/machines", tags=["machines"])
@@ -240,6 +240,12 @@ async def list_machines_live(
     return out
 
 
+def _require_idle_policy(machine: Machine) -> None:
+    if runs_unattended(machine):
+        raise HTTPException(400, "Ohne «Bei Raumschluss ausschalten» braucht die Maschine eine Leerlauf-Automatik "
+                                 "(Leerlaufleistung und Timeout), sonst liefe sie unbegrenzt weiter")
+
+
 @router.post("", response_model=MachineOut)
 async def create_machine(
     payload: MachineCreate,
@@ -251,6 +257,7 @@ async def create_machine(
         raise HTTPException(400, f"Maschinen-Name '{payload.name}' bereits vergeben")
     await _check_group(db, payload.group_id)
     machine = Machine(**payload.model_dump(), qr_token=_gen_qr_token())
+    _require_idle_policy(machine)
     db.add(machine)
     await db.commit()
     await db.refresh(machine)
@@ -295,6 +302,8 @@ async def update_machine(
     await _check_group(db, changes.get("group_id"))
     for field, value in changes.items():
         setattr(machine, field, value)
+    if {"force_off_on_close", "idle_power_w", "idle_timeout_min", "plug_type", "plug_ip"} & changes.keys():
+        _require_idle_policy(machine)
     await db.commit()
     await db.refresh(machine)
     if "location" in changes or "category" in changes:

@@ -359,9 +359,10 @@ class AutomationRule(Base):
     __tablename__ = "automation_rules"
     id:                Mapped[int]           = mapped_column(UINT(unsigned=True), primary_key=True, autoincrement=True)
     name:              Mapped[str]           = mapped_column(String(100), default="")
-    action_type:       Mapped[str]           = mapped_column(String(20), default="machine")  # machine | room_open | room_close | notify
+    action_type:       Mapped[str]           = mapped_column(String(20), default="machine")  # machine | machine_off | room_open | room_close | notify
     target_machine_id: Mapped[Optional[int]] = mapped_column(UINT(unsigned=True), ForeignKey("machines.id", ondelete="CASCADE"), nullable=True, default=None)
     off_delay_sec:     Mapped[int]           = mapped_column(Integer, default=0)
+    on_delay_sec:      Mapped[int]           = mapped_column(Integer, default=0)   # Bedingungen müssen so lange ununterbrochen erfüllt sein
     enabled:           Mapped[bool]          = mapped_column(Boolean, default=True)
     notify_topic_id:   Mapped[Optional[int]] = mapped_column(UINT(unsigned=True), ForeignKey("ntfy_topics.id", ondelete="SET NULL"), nullable=True, default=None)
     notify_message:    Mapped[Optional[str]] = mapped_column(Text, nullable=True, default=None)
@@ -376,10 +377,12 @@ class RuleCondition(Base):
 
     Typen:
       power          – source_machine_id, power_on_w, power_off_w
-      schedule       – days ("1,2,3"), time_on, time_off
+      power_low      – source_machine_id, power_off_w (Verbrauch darunter)
+      schedule       – days ("1,2,3"), time_on, time_off (time_off < time_on = über Mitternacht)
       room_open      – (keine zusätzlichen Felder)
       room_closed    – (keine zusätzlichen Felder)
-      session_active – (keine zusätzlichen Felder)
+      session_active / session_none     – irgendeine / keine Maschine in Betrieb
+      machine_active / machine_inactive – source_machine_id in Betrieb / nicht in Betrieb
       log_event      – log_types ("plug_external_on,plug_unreachable"), any_machine oder source_machine_id
     """
     __tablename__ = "rule_conditions"
@@ -407,6 +410,16 @@ class RuleEventCursor(Base):
     __tablename__ = "rule_event_cursor"
     id:          Mapped[int] = mapped_column(Integer, primary_key=True)
     last_log_id: Mapped[int] = mapped_column(Integer, default=0)
+    last_run_at: Mapped[Optional[datetime]] = mapped_column(DateTime, default=None)   # Lebenszeichen: wie lange stand der Watcher still?
+
+
+class RuleState(Base):
+    """Laufzustand einer Automation, damit ein Neustart ihn nicht vergisst. Keine Zeile = idle. Nicht im Backup."""
+    __tablename__ = "rule_states"
+    rule_id:         Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    state:           Mapped[str] = mapped_column(String(20), default="idle")
+    countdown_since: Mapped[Optional[datetime]] = mapped_column(DateTime, default=None)
+    met_since:       Mapped[Optional[datetime]] = mapped_column(DateTime, default=None)
 
 
 class NtfyTopic(Base):

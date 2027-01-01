@@ -1110,6 +1110,7 @@ async def mcp_list_automations(db: AsyncSession = Depends(get_db), _=Depends(req
             "action_type":    r.action_type,
             "target_machine": machines_map.get(r.target_machine_id) if r.target_machine_id else None,
             "off_delay_sec":  r.off_delay_sec,
+            "on_delay_sec":   r.on_delay_sec,
             "notify_topic":   topics_map.get(r.notify_topic_id) if r.notify_topic_id else None,
             "notify_message": r.notify_message,
             "conditions": [

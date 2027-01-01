@@ -235,6 +235,7 @@ async def _build_export_data(db: AsyncSession) -> dict:
             "notify_message":    r.notify_message,
             "cooldown_sec":      r.cooldown_sec,
             "off_delay_sec":     r.off_delay_sec,
+            "on_delay_sec":      r.on_delay_sec,
             "enabled":           r.enabled,
             "conditions": [{
                 "type":              c.type,
@@ -751,8 +752,8 @@ async def _do_import(payload: dict, db: AsyncSession, overwrite: bool = False, s
     for r in payload.get("automation_rules", []):
         action_type = r.get("action_type", "machine")
         tgt_mid = machine_map.get(r.get("target_machine_qr")) if r.get("target_machine_qr") else None
-        # machine-Regeln brauchen eine gültige Zielmaschine
-        if action_type == "machine" and not tgt_mid:
+        # Schaltregeln brauchen eine gültige Zielmaschine
+        if action_type in ("machine", "machine_off") and not tgt_mid:
             stats["skipped"] += 1; continue
         name = r.get("name") or ""
         if name and name in existing_rule_names:
@@ -767,6 +768,7 @@ async def _do_import(payload: dict, db: AsyncSession, overwrite: bool = False, s
             notify_message=r.get("notify_message"),
             cooldown_sec=r.get("cooldown_sec", 300),
             off_delay_sec=r.get("off_delay_sec", 0),
+            on_delay_sec=r.get("on_delay_sec", 0),
             enabled=r.get("enabled", True),
         )
         db.add(rule)
@@ -775,7 +777,7 @@ async def _do_import(payload: dict, db: AsyncSession, overwrite: bool = False, s
         for c in r.get("conditions", []):
             ctype = c.get("type")
             cond = RuleCondition(rule_id=rule.id, type=ctype)
-            if ctype == "power":
+            if ctype in ("power", "power_low", "machine_active", "machine_inactive"):
                 cond.source_machine_id = machine_map.get(c.get("source_machine_qr"))
                 cond.power_on_w  = c.get("power_on_w")
                 cond.power_off_w = c.get("power_off_w")

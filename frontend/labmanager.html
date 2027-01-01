@@ -487,6 +487,7 @@
         </div>
       </div>
       <div style="font-family:var(--mono);font-size:15px;color:var(--text-dim);margin-bottom:10px" id="machine-filter-count"></div>
+      <div id="machine-unattended"></div>
       <div id="machine-grid"><div class="loading"><div class="spinner"></div>Laden…</div></div>
     </div>
 
@@ -1730,9 +1731,10 @@ sudo ./install-service.sh</pre>
                   <li>Sidebar → <strong>Maschinen</strong> → Maschine bearbeiten (✏)</li>
                   <li>Abschnitt «Smart Plugs» → Dropdown «Plug hinzufügen» öffnen und Plug auswählen → «+ Hinzufügen»</li>
                   <li>Für weitere Plugs: Schritt 3 wiederholen</li>
-                  <li>Optional: Leerlauf-Schwellwert, Timeout und Poll-Intervall konfigurieren</li>
+                  <li>Leerlauf-Automatik (Leerlaufleistung und Timeout) und Poll-Intervall konfigurieren. <strong>Pflicht, wenn «Bei Raumschluss ausschalten» deaktiviert ist</strong></li>
                   <li>Speichern</li>
                 </ol>
+                <div class="help-tip"><strong>Langer 3D-Druck:</strong> «Bei Raumschluss ausschalten» beim Drucker deaktivieren und die Leerlauf-Automatik einrichten. Der Druck läuft nach dem Schliessen fertig, danach schaltet sich der Drucker ab. Die Leerlaufleistung muss über dem Standby-Verbrauch und unter dem Verbrauch beim Drucken liegen, das Timeout länger sein als Pausen im Druck (z.B. Filamentwechsel).</div>
                 Der mit ★ markierte Plug ist der <strong>Primär-Plug</strong> — er wird für die Leerlauf-Erkennung und den Status-Poll verwendet. Alle weiteren Plugs schalten gleichzeitig mit.
                 <div class="help-warn"><strong>Hinweis:</strong> Der Smart Plug muss im gleichen Netzwerk wie der SpaceCaptain-Server erreichbar sein. Feste IP-Adresse empfohlen (DHCP-Reservierung im Router).</div>
               </div>
@@ -2180,7 +2182,9 @@ sudo ./install-service.sh</pre>
               <div class="help-article-title">Aktionstypen</div>
               <div class="help-article-body">
                 <ul>
-                  <li><strong>🔌 Maschine schalten:</strong> Schaltet eine Ziel-Maschine (mit Smart Plug) ein, wenn alle Bedingungen erfüllt sind — und aus, wenn sie nicht mehr erfüllt sind. Mit Nachlaufzeit möglich.</li>
+                  <li><strong>🏭 Maschine einschalten:</strong> Schaltet eine Ziel-Maschine (mit Smart Plug) ein, wenn alle Bedingungen erfüllt sind — und aus, wenn sie nicht mehr erfüllt sind. Mit Nachlaufzeit möglich.</li>
+                  <li><strong>⭘ Maschine ausschalten:</strong> Schaltet die Ziel-Maschine einmalig aus, sobald alle Bedingungen erfüllt sind, und schaltet sie nie wieder ein. Ausgelöst wird erst wieder, wenn die Bedingungen zwischendurch nicht erfüllt waren.
+                    <div class="help-tip">Beispiel: Zeitplan 22:00–06:00 → Lötstation ausschalten.</div></li>
                   <li><strong>🟢 Raum öffnen:</strong> Öffnet den Raum einmalig, sobald alle Bedingungen erstmals erfüllt werden. Ideal für zeitgesteuertes Öffnen am Morgen.</li>
                   <li><strong>🔴 Raum schliessen:</strong> Schliesst den Raum einmalig, sobald alle Bedingungen erstmals erfüllt werden. Maschinen mit «Bei Raumschluss ausschalten» werden abgeschaltet, laufende Sessions bleiben aktiv.</li>
                   <li><strong>🔔 Push-Nachricht:</strong> Sendet eine ntfy-Push-Nachricht an ein konfiguriertes Manager-Topic, sobald alle Bedingungen erstmals erfüllt werden — oder bei jedem passenden Logeintrag (siehe Bedingung «Logeintrag»).</li>
@@ -2196,6 +2200,7 @@ sudo ./install-service.sh</pre>
                   <li><strong>Name</strong> vergeben (optional), <strong>Aktionstyp</strong> wählen</li>
                   <li>Je nach Aktionstyp: Ziel-Maschine, ntfy-Topic und Nachrichtentext wählen</li>
                   <li>Über «+ Bedingung» eine oder mehrere Bedingungen hinzufügen</li>
+                  <li>Bei Bedarf <strong>Erst auslösen nach</strong>: So lange müssen die Bedingungen ununterbrochen erfüllt sein</li>
                   <li><strong>Nachlaufzeit</strong> einstellen (nur für Maschinen-Aktionen, 0 = sofort ausschalten)</li>
                 </ol>
               </div>
@@ -2207,7 +2212,7 @@ sudo ./install-service.sh</pre>
                   <li><strong>⚡ Leistung:</strong> Eine Quell-Maschine überschreitet einen Watt-Schwellwert. Einschalten ab X W, Ausschalten unter Y W (Hysterese verhindert Flackern).
                     <div class="help-tip">Beispiel: Tischkreissäge ≥ 150 W → Absaugung EIN. Nachlauf 60 s damit Späne vollständig abgesaugt werden.</div>
                   </li>
-                  <li><strong>🕐 Zeitplan:</strong> Aktuelle Zeit liegt im konfigurierten Fenster (Wochentage + Von–Bis).
+                  <li><strong>🕐 Zeitplan:</strong> Aktuelle Zeit liegt im konfigurierten Fenster (Wochentage + Von–Bis). Auch über Mitternacht, z.B. 22:00–06:00; der Wochentag gilt dann für den Beginn.
                     <div class="help-tip">Beispiel: Mo–Fr 08:00–18:00 → Kaffeemaschine EIN.</div>
                   </li>
                   <li><strong>🏠 Raum geöffnet:</strong> Der Raum-Öffnungsstatus im Dashboard ist aktiv. Kann manuell oder automatisch beim ersten Gast-Login des Tages gesetzt werden.</li>
@@ -2215,8 +2220,11 @@ sudo ./install-service.sh</pre>
                   <li><strong>📋 Logeintrag (Auslöser):</strong> Nur für Push-Nachrichten. Die Regel reagiert auf neue Einträge im Aktivitätslog, z.B. wenn eine Maschine per Taste am Stecker eingeschaltet wird oder ein Stecker nicht mehr erreichbar ist. Weitere Bedingungen der Regel müssen in diesem Moment erfüllt sein. Die Sperrzeit verhindert viele gleiche Nachrichten zur selben Maschine; unterdrückte Ereignisse stehen weiterhin im Log.
                     <div class="help-tip">Beispiel: «Extern eingeschaltet» + «Raum geschlossen» → Push an die Lab Manager. Die Meldung kommt je nach Abfrageintervall der Maschine (Standard 60 s) bis gut eine Minute später. Kurzes Ein und Aus zwischen zwei Abfragen bleibt unbemerkt.</div>
                   </li>
-                  <li><strong>👤 Aktive Session:</strong> Mindestens eine Maschinen-Session ist aktiv. Nützlich um Geräte nur einzuschalten solange jemand im Space arbeitet.
-                    <div class="help-tip">Mit Nachlaufzeit kombinierbar: Session-aktiv + Nachlauf 30 min = Lüftung läuft 30 min nach letzter Session weiter.</div>
+                  <li><strong>🔋 Leistung unter …:</strong> Eine Maschine verbraucht weniger als der eingestellte Wert (ausgeschaltet zählt auch).
+                    <div class="help-tip">Beispiel «Druck fertig»: Prusa XL unter 20 W + Prusa XL in Betrieb, erst auslösen nach 5 Minuten → Push-Nachricht.</div>
+                  </li>
+                  <li><strong>▶ Maschine in Betrieb / ⏹ Keine Maschine in Betrieb:</strong> Gilt für irgendeine oder für eine bestimmte Maschine, egal wer sie gestartet hat. Bei «irgendeine» zählen die Ziel-Maschine und von Regeln eingeschaltete Geräte nicht mit, sonst würden sie sich selbst am Laufen halten. Ausnahme Push-Nachricht: Dort zählt alles, was läuft. Beim Raum schliessen zählen nur Maschinen mit «Bei Raumschluss ausschalten», ein langer 3D-Druck hindert das Schliessen also nicht.
+                    <div class="help-tip">Beispiele: «In Betrieb» + Nachlauf 1800 s → Lüftung läuft 30 min nach der letzten Maschine weiter. «Keine in Betrieb» + Zeitplan 20:00–06:00, erst auslösen nach 60 Minuten → Raum schliessen. «In Betrieb» + «Raum geschlossen» → Push, dass noch etwas läuft.</div>
                   </li>
                 </ul>
               </div>
@@ -2240,20 +2248,21 @@ sudo ./install-service.sh</pre>
                 In der Regelliste wird der aktuelle Watcher-Status angezeigt:
                 <ul style="margin-top:8px">
                   <li><strong style="color:#22c55e">● AN</strong> — alle Bedingungen erfüllt und Aktion ausgelöst (bei Maschine: Plug EIN; bei Raum/Push: einmalig gefeuert)</li>
+                  <li><strong style="color:var(--accent)">⏳ löst aus in X min</strong> — Bedingungen erfüllt, die Mindestdauer läuft noch</li>
                   <li><strong style="color:var(--accent)">⏱ Xs</strong> — Bedingungen nicht mehr erfüllt, Nachlauf läuft (nur Maschinen-Aktionen)</li>
                   <li><strong style="color:var(--text-muted)">● AUS</strong> — Bedingungen nicht erfüllt, Regel wartet</li>
                 </ul>
-                <div class="help-tip">Raum- und Push-Aktionen feuern <em>einmalig</em> beim Übergang in den AN-Zustand und setzen sich automatisch zurück, sobald die Bedingungen nicht mehr erfüllt sind — damit sie am nächsten Tag erneut feuern können.</div>
+                <div class="help-tip">Raum- und Push-Aktionen feuern <em>einmalig</em> beim Übergang in den AN-Zustand und setzen sich automatisch zurück, sobald die Bedingungen nicht mehr erfüllt sind — damit sie am nächsten Tag erneut feuern können. Ein Neustart des Servers ändert den Zustand nicht.</div>
               </div>
             </div>
             <div class="help-article">
               <div class="help-article-title">Regel deaktivieren / löschen</div>
               <div class="help-article-body">
                 <ul>
-                  <li><strong>Deaktivieren:</strong> Checkbox «Aktiv» — Regel bleibt gespeichert, wird nicht ausgeführt</li>
+                  <li><strong>⏸ Deaktivieren:</strong> Regel bleibt mit allen Einstellungen gespeichert, wird aber nicht ausgeführt. Mit «▶ Aktivieren» beginnt sie wieder von vorne.</li>
                   <li><strong>Löschen:</strong> ✕-Symbol — dauerhaft entfernt</li>
                 </ul>
-                <div class="help-warn">Beim Deaktivieren oder Löschen wird die Ziel-Maschine <em>nicht</em> automatisch ausgeschaltet.</div>
+                <div class="help-warn">Ist die Ziel-Maschine gerade durch die Regel eingeschaltet, fragt SpaceCaptain nach, ob sie ausgeschaltet werden soll. Ohne Regel schaltet sie sonst niemand mehr aus.</div>
               </div>
             </div>
           </div>
@@ -4809,6 +4818,11 @@ function _machineTable(machines) {
 }
 
 function renderMachinesFiltered(machines) {
+  const open=cache.machines.filter(_unattendedReason);
+  document.getElementById('machine-unattended').innerHTML=open.length?`<div style="margin-bottom:16px;padding:12px 14px;line-height:1.6;background:color-mix(in srgb,var(--accent) 8%,transparent);border:1px solid color-mix(in srgb,var(--accent) 30%,transparent);border-radius:8px">
+    <strong style="color:var(--accent)">⚠ Laufen nach dem Schliessen unbegrenzt weiter:</strong>
+    ${open.map(m=>`${_isPowerPlus()?`<a href="#" style="color:var(--accent)" onclick="editMachine(${m.id});return false">${escHtml(m.name)}</a>`:escHtml(m.name)} (${_unattendedReason(m)})`).join(', ')}.
+    Leerlauf-Automatik einrichten oder «Bei Raumschluss ausschalten» aktivieren.</div>`:'';
   const grid=document.getElementById('machine-grid');
   if (!machines.length) {
     grid.className='';
@@ -4911,8 +4925,8 @@ function showAddMachine() {
       </div>
       <div id="mc-idle-row" style="flex:1;min-width:0;display:none">
         <div style="font-family:var(--mono);font-size:12px;color:var(--accent);letter-spacing:2px;margin-bottom:12px">LEERLAUF-AUTOMATIK</div>
-        <div class="form-group"><label class="form-label">Leerlaufleistung (W)</label><input class="form-input" id="mc-idlew" type="number" step="0.1" placeholder="z.B. 5.0"><div style="font-size:13px;color:var(--text-dim);margin-top:4px">Unter diesem Wert gilt die Maschine als im Leerlauf</div></div>
-        <div class="form-group"><label class="form-label">Timeout (Minuten)</label><input class="form-input" id="mc-idlet" type="number" placeholder="z.B. 10"><div style="font-size:13px;color:var(--text-dim);margin-top:4px">Nach dieser Leerlaufdauer wird automatisch abgeschaltet</div></div>
+        <div class="form-group"><label class="form-label">Leerlaufleistung (W)</label><input class="form-input" id="mc-idlew" type="number" min="0.1" step="0.1" oninput="_syncUnattended('mc')" placeholder="z.B. 5.0"><div style="font-size:13px;color:var(--text-dim);margin-top:4px">Unter diesem Wert gilt die Maschine als im Leerlauf</div></div>
+        <div class="form-group"><label class="form-label">Timeout (Minuten)</label><input class="form-input" id="mc-idlet" type="number" min="1" oninput="_syncUnattended('mc')" placeholder="z.B. 10"><div style="font-size:13px;color:var(--text-dim);margin-top:4px">Nach dieser Leerlaufdauer wird automatisch abgeschaltet</div></div>
         <div class="form-group"><label class="form-label">Poll-Intervall (Sekunden)</label><input class="form-input" id="mc-poll" type="number" min="10" value="60" placeholder="60"><div style="font-size:13px;color:var(--text-dim);margin-top:4px">Wie oft der Schaltzustand geprüft wird (min. 10s)</div></div>
       </div>
     </div>
@@ -4926,16 +4940,18 @@ function showAddMachine() {
     </div>
     ${cache.groups.length?`<div class="form-group" style="margin-top:12px"><label class="form-label" for="mc-group">Maschinengruppe</label><select class="form-input" id="mc-group">${_groupOptions('')}</select><div style="font-family:var(--mono);font-size:13px;color:var(--text-dim);margin-top:4px">Maschinen, für die dieselbe Einweisung gilt. Berechtigungen lassen sich so gemeinsam vergeben.</div></div>`:''}
     <div style="display:flex;align-items:flex-start;gap:12px;margin-top:10px">
-      <input type="checkbox" id="mc-force-off" checked style="width:16px;height:16px;cursor:pointer;accent-color:var(--accent2);margin-top:2px;flex-shrink:0">
+      <input type="checkbox" id="mc-force-off" checked onchange="_syncUnattended('mc')" style="width:16px;height:16px;cursor:pointer;accent-color:var(--accent2);margin-top:2px;flex-shrink:0">
       <div>
         <label class="form-label" style="margin-bottom:2px;cursor:pointer" for="mc-force-off">Bei Raumschluss ausschalten</label>
-        <div style="font-family:var(--mono);font-size:13px;color:var(--text-dim)">Wenn aktiviert: Gerät wird automatisch ausgeschaltet wenn ${escHtml(_spaceName)} geschlossen wird (z.B. Kaffeemaschine, Lötstation).</div>
+        <div style="font-family:var(--mono);font-size:13px;color:var(--text-dim)">Wenn aktiviert: Gerät wird automatisch ausgeschaltet, wenn ${escHtml(_spaceName)} geschlossen wird. Deaktivieren nur für Maschinen, die danach weiterlaufen sollen (z.B. 3D-Drucker).</div>
+        <div id="mc-unattended" style="display:none;font-size:14px;line-height:1.5;color:var(--accent);margin-top:6px"></div>
       </div>
     </div>
   `, async()=>{
     const name=document.getElementById('mc-name').value.trim();
     if (!name) { showToast('Name erforderlich','error'); return; }
     const plugId=document.getElementById('mc-plug-pool').value;
+    if (!_requireIdlePolicy('mc')) return;
     if (plugId) {
       const selPlug=_plugs.find(p=>p.id===parseInt(plugId));
       const others=(selPlug?.machines||[]).map(m=>m.name);
@@ -4969,9 +4985,11 @@ function _renderEditPlugList() {
   if (!_editMachinePlugs.length) {
     el.innerHTML = '<span style="color:var(--text-dim);font-size:15px">— kein Plug zugewiesen —</span>';
     document.getElementById('e-idle-row').style.display = 'none';
+    _syncUnattended('e');
     return;
   }
   document.getElementById('e-idle-row').style.display = 'block';
+  _syncUnattended('e');
   el.innerHTML = _editMachinePlugs.map((p, idx) => `
     <div style="display:flex;align-items:center;gap:8px;margin-bottom:6px;padding:6px 8px;background:var(--surface2);border-radius:6px">
       <span style="font-size:13px;color:var(--accent);min-width:20px">${idx===0?'★':''}</span>
@@ -5064,8 +5082,8 @@ function editMachine(id) {
       </div>
       <div id="e-idle-row" style="flex:1;min-width:0;display:${(m.plugs&&m.plugs.length)?'block':'none'}">
         <div style="font-family:var(--mono);font-size:12px;color:var(--accent);letter-spacing:2px;margin-bottom:12px">LEERLAUF-AUTOMATIK</div>
-        <div class="form-group"><label class="form-label">Leerlaufleistung (W)</label><input class="form-input" id="e-idlew" type="number" step="0.1" value="${m.idle_power_w||''}" placeholder="z.B. 5.0"><div style="font-size:13px;color:var(--text-dim);margin-top:4px">Unter diesem Wert = Leerlauf</div></div>
-        <div class="form-group"><label class="form-label">Timeout (Minuten)</label><input class="form-input" id="e-idlet" type="number" value="${m.idle_timeout_min||''}" placeholder="z.B. 10"><div style="font-size:13px;color:var(--text-dim);margin-top:4px">Dann automatisch abschalten</div></div>
+        <div class="form-group"><label class="form-label">Leerlaufleistung (W)</label><input class="form-input" id="e-idlew" type="number" min="0.1" step="0.1" oninput="_syncUnattended('e')" value="${m.idle_power_w||''}" placeholder="z.B. 5.0"><div style="font-size:13px;color:var(--text-dim);margin-top:4px">Unter diesem Wert = Leerlauf</div></div>
+        <div class="form-group"><label class="form-label">Timeout (Minuten)</label><input class="form-input" id="e-idlet" type="number" min="1" oninput="_syncUnattended('e')" value="${m.idle_timeout_min||''}" placeholder="z.B. 10"><div style="font-size:13px;color:var(--text-dim);margin-top:4px">Dann automatisch abschalten</div></div>
         <div class="form-group"><label class="form-label">Poll-Intervall (Sekunden)</label><input class="form-input" id="e-poll" type="number" min="10" value="${m.plug_poll_interval_sec??60}" placeholder="60"><div style="font-size:13px;color:var(--text-dim);margin-top:4px">Wie oft der Schaltzustand geprüft wird (min. 10s)</div></div>
       </div>
     </div>
@@ -5079,13 +5097,15 @@ function editMachine(id) {
     </div>
     ${cache.groups.length?`<div class="form-group" style="margin-top:12px"><label class="form-label" for="e-group">Maschinengruppe</label><select class="form-input" id="e-group">${_groupOptions(m.group_id)}</select><div style="font-family:var(--mono);font-size:13px;color:var(--text-dim);margin-top:4px">Maschinen, für die dieselbe Einweisung gilt. Berechtigungen lassen sich so gemeinsam vergeben.</div></div>`:''}
     <div style="display:flex;align-items:flex-start;gap:12px;margin-top:10px">
-      <input type="checkbox" id="e-force-off" ${m.force_off_on_close?'checked':''} style="width:16px;height:16px;cursor:pointer;accent-color:var(--accent2);margin-top:2px;flex-shrink:0">
+      <input type="checkbox" id="e-force-off" ${m.force_off_on_close?'checked':''} onchange="_syncUnattended('e')" style="width:16px;height:16px;cursor:pointer;accent-color:var(--accent2);margin-top:2px;flex-shrink:0">
       <div>
         <label class="form-label" style="margin-bottom:2px;cursor:pointer" for="e-force-off">Bei Raumschluss ausschalten</label>
-        <div style="font-family:var(--mono);font-size:13px;color:var(--text-dim)">Wenn aktiviert: Gerät wird automatisch ausgeschaltet wenn ${escHtml(_spaceName)} geschlossen wird (z.B. Kaffeemaschine, Lötstation).</div>
+        <div style="font-family:var(--mono);font-size:13px;color:var(--text-dim)">Wenn aktiviert: Gerät wird automatisch ausgeschaltet, wenn ${escHtml(_spaceName)} geschlossen wird. Deaktivieren nur für Maschinen, die danach weiterlaufen sollen (z.B. 3D-Drucker).</div>
+        <div id="e-unattended" style="display:none;font-size:14px;line-height:1.5;color:var(--accent);margin-top:6px"></div>
       </div>
     </div>
   `, async()=>{
+    if (!_requireIdlePolicy('e')) return;      // vor den Plug-Änderungen, sonst wäre nur die Hälfte gespeichert
     // Plug-Diff berechnen
     const origIds = new Set(_editMachinePlugsOrig.map(p=>p.id));
     const newIds  = new Set(_editMachinePlugs.map(p=>p.id));
@@ -5121,6 +5141,35 @@ function updateMcIdleRow() {
   const v=document.getElementById('mc-plug-pool')?.value;
   const el=document.getElementById('mc-idle-row');
   if (el) el.style.display=v?'block':'none';
+  _syncUnattended('mc');
+}
+
+// Mit Stecker gilt: bei Raumschluss ausschalten ODER Leerlauf-Automatik (prüft auch der Server)
+function _syncUnattended(prefix) {
+  const el=document.getElementById(`${prefix}-unattended`); if (!el) return true;
+  const hasPlug=prefix==='mc'?!!document.getElementById('mc-plug-pool').value:_editMachinePlugs.length>0;
+  const stays=hasPlug&&!document.getElementById(`${prefix}-force-off`).checked;
+  const ok=!stays||(parseFloat(document.getElementById(`${prefix}-idlew`).value)>0&&parseInt(document.getElementById(`${prefix}-idlet`).value)>0);
+  el.style.display=stays?'':'none';
+  el.textContent=ok?'Läuft nach dem Schliessen weiter, bis die Leerlauf-Automatik abschaltet. Der Stecker muss dafür den Verbrauch messen.'
+    :'⚠ Leerlauf-Automatik nötig: Oben Leerlaufleistung und Timeout ausfüllen, sonst liefe die Maschine unbegrenzt weiter.';
+  return ok;
+}
+
+function _requireIdlePolicy(prefix) {
+  if (_syncUnattended(prefix)) return true;
+  const w=document.getElementById(`${prefix}-idlew`), t=document.getElementById(`${prefix}-idlet`);
+  const field=parseFloat(w.value)>0?t:w;
+  field.scrollIntoView({block:'center'}); field.focus();
+  showToast('Leerlauf-Automatik ausfüllen oder «Bei Raumschluss ausschalten» aktivieren','error');
+  return false;
+}
+
+// Warum eine Maschine nach dem Schliessen unbegrenzt weiterliefe ('' = geregelt)
+function _unattendedReason(m) {
+  if (m.plug_type==='none'||m.force_off_on_close) return '';
+  if (!(m.idle_power_w>0&&m.idle_timeout_min>0)) return 'keine Leerlauf-Automatik';
+  return m.plug_on&&m.power_w==null&&!m.plug_error?'Stecker misst keinen Verbrauch':'';
 }
 
 async function deleteMachine(id) {
@@ -7003,7 +7052,7 @@ async function setRoomStatus(open) {
 function _confirmCloseRoom(on, unknown) {
   const row = (m, box) => `<label style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);cursor:${box?'pointer':'default'}">
     ${box?`<input type="checkbox" class="room-off" value="${m.id}" style="width:16px;height:16px;flex:none">`:''}
-    <span style="flex:1;min-width:0">${escHtml(m.name)}</span>
+    <span style="flex:1;min-width:0">${escHtml(m.name)}${box?`<br><span style="font-size:13px;color:${_unattendedReason(m)?'var(--accent)':'var(--text-dim)'}">${_unattendedReason(m)?`⚠ läuft unbegrenzt weiter: ${_unattendedReason(m)}`:`schaltet nach ${m.idle_timeout_min} min Leerlauf ab`}</span>`:''}</span>
     <span style="color:var(--text-dim);white-space:nowrap">${unknown(m)?'⚠ Stecker nicht erreichbar':m.power_w!=null?Math.round(m.power_w)+' W':'eingeschaltet'}</span></label>`;
   const off = on.filter(m => m.force_off_on_close), stay = on.filter(m => !m.force_off_on_close);
   openModal(`${_spaceName} schliessen`, `
@@ -7035,10 +7084,12 @@ async function _sendRoomStatus(open, failed = []) {
 
 const COND_LABELS = {
   power:          '⚡ Leistung',
+  power_low:      '🔋 Leistung unter …',
   schedule:       '🕐 Zeitplan',
   get room_open() { return `🏠 ${_spaceName} geöffnet`; },
   get room_closed() { return `🔒 ${_spaceName} geschlossen`; },
-  session_active: '👤 Aktive Session',
+  session_active: '▶ Maschine in Betrieb',
+  session_none:   '⏹ Keine Maschine in Betrieb',
   log_event:      '📋 Logeintrag (Auslöser)',
 };
 
@@ -7077,8 +7128,13 @@ function _condChip(c) {
       const types = (c.log_types||'').split(',').filter(Boolean).map(t=>logTypeLabels[t]||t).join(' / ');
       return `<span style="${styles} color-mix(in srgb,var(--accent2) 40%,transparent);background:color-mix(in srgb,var(--accent2) 8%,transparent);color:var(--accent2)">📋 ${escHtml(types)} · ${c.any_machine?'alle Maschinen':escHtml(c.source_machine_name)}</span>`;
     }
-    case 'session_active':
-      return `<span style="${styles} rgba(168,85,247,.4);background:rgba(168,85,247,.08);color:#a855f7">👤 Aktive Session</span>`;
+    case 'power_low':
+      return `<span style="${styles} color-mix(in srgb,var(--accent) 40%,transparent);background:color-mix(in srgb,var(--accent) 8%,transparent);color:var(--accent)">🔋 ${escHtml(c.source_machine_name)} &lt;${c.power_off_w}W</span>`;
+    case 'session_active': case 'session_none': case 'machine_active': case 'machine_inactive': {
+      const name = c.type.startsWith('machine') ? escHtml(c.source_machine_name) : '';
+      const txt = {session_active:'▶ Mindestens eine Maschine in Betrieb', session_none:'⏹ Keine Maschine in Betrieb', machine_active:`▶ ${name} in Betrieb`, machine_inactive:`⏹ ${name} nicht in Betrieb`}[c.type];
+      return `<span style="${styles} rgba(168,85,247,.4);background:rgba(168,85,247,.08);color:#a855f7">${txt}</span>`;
+    }
     default:
       return `<span style="${styles} var(--border)">${escHtml(c.type)}</span>`;
   }
@@ -7112,7 +7168,11 @@ function _renderAutomationsList(rules) {
     const st    = _ruleStates[r.id];
     const state = st?.state || 'idle';
     const isEvent = r.conditions.some(c => c.type === 'log_event');
-    const stateChip = isEvent
+    const stateChip = !r.enabled
+      ? `<span style="font-size:13px;color:var(--text-dim);background:var(--surface2);border:1px solid var(--border);border-radius:4px;padding:1px 7px">⏸ Deaktiviert</span>`
+      : st?.met_sec != null && r.on_delay_sec
+      ? `<span style="font-size:13px;color:var(--accent)">⏳ löst aus in ${_fmtDelay(Math.max(0, r.on_delay_sec - st.met_sec))}</span>`
+      : isEvent
       ? (r.enabled ? `<span style="font-size:13px;color:var(--accent2)">◎ wartet auf Ereignis</span>` : '')
       : state === 'on'
       ? `<span style="font-size:13px;color:var(--success);font-weight:600">● AN</span>`
@@ -7120,39 +7180,40 @@ function _renderAutomationsList(rules) {
         ? `<span style="font-size:13px;color:var(--accent)">⏱ ${st.countdown_sec||0}s</span>`
         : `<span style="font-size:13px;color:var(--text-muted)">● AUS</span>`;
     const chips  = r.conditions.map(_condChip).join(' ');
-    const delay  = r.off_delay_sec > 0 ? `<span style="font-size:13px;color:var(--text-muted)">Nachlauf ${r.off_delay_sec}s</span>` : '';
+    const delay  = r.off_delay_sec > 0 ? `<span style="font-size:13px;color:var(--text-muted)">Nachlauf ${_fmtDelay(r.off_delay_sec)}</span>` : '';
+    const hold   = r.on_delay_sec > 0 && !isEvent ? `<span style="font-size:13px;color:var(--text-muted)">seit mind. ${_fmtDelay(r.on_delay_sec)}</span>` : '';
     const actionChip = r.action_type === 'room_open'
       ? `<span style="font-size:13px;color:var(--success);background:color-mix(in srgb,var(--success) 10%,transparent);border:1px solid color-mix(in srgb,var(--success) 30%,transparent);border-radius:4px;padding:1px 7px">🟢 ${escHtml(_spaceName)} öffnen</span>`
       : r.action_type === 'room_close'
         ? `<span style="font-size:13px;color:var(--danger);background:color-mix(in srgb,var(--danger) 10%,transparent);border:1px solid color-mix(in srgb,var(--danger) 30%,transparent);border-radius:4px;padding:1px 7px">🔴 ${escHtml(_spaceName)} schliessen</span>`
         : r.action_type === 'notify'
           ? `<span style="font-size:13px;color:var(--accent2);background:rgba(139,92,246,.1);border:1px solid rgba(139,92,246,.3);border-radius:4px;padding:1px 7px">🔔 Push-Nachricht</span>`
-          : '';
+          : r.action_type === 'machine_off'
+            ? `<span style="font-size:13px;color:var(--danger);background:color-mix(in srgb,var(--danger) 10%,transparent);border:1px solid color-mix(in srgb,var(--danger) 30%,transparent);border-radius:4px;padding:1px 7px">⭘ ausschalten</span>`
+            : '';
     const notifyTopic = r.action_type === 'notify' && r.notify_topic_id
       ? _ntfyTopics.find(t => t.id === r.notify_topic_id) : null;
-    const targetLabel = r.action_type === 'machine' && r.target_machine_name
+    const targetLabel = r.action_type.startsWith('machine') && r.target_machine_name
       ? `<span style="font-size:14px;color:var(--text-muted)">→ ${escHtml(r.target_machine_name)}</span>`
       : r.action_type === 'notify' && notifyTopic
         ? `<span style="font-size:14px;color:var(--text-muted)">→ ${escHtml(notifyTopic.title)}</span>`
         : '';
     return `<div class="machine-card" style="margin-bottom:10px;padding:14px 16px;display:flex;align-items:flex-start;justify-content:space-between;gap:16px;flex-wrap:wrap">
-      <div style="flex:1;min-width:200px">
+      <div style="flex:1;min-width:200px;${r.enabled?'':'opacity:.55'}">
         <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px;flex-wrap:wrap">
           <strong>${escHtml(r.name || r.target_machine_name || (r.action_type==='room_open'?`${_spaceName} öffnen`:r.action_type==='room_close'?`${_spaceName} schliessen`:'Push-Nachricht'))}</strong>
           ${targetLabel}
           ${actionChip}
           ${stateChip}
-          ${!r.enabled ? '<span style="font-size:13px;color:var(--text-muted);background:var(--surface2);border:1px solid var(--border);border-radius:4px;padding:1px 6px">inaktiv</span>' : ''}
         </div>
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
           ${chips}
+          ${hold}
           ${delay}
         </div>
       </div>
       <div style="display:flex;gap:8px;flex-shrink:0;align-items:center">
-        <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:15px">
-          <input type="checkbox" ${r.enabled?'checked':''} onchange="toggleRule(${r.id},this.checked)"> Aktiv
-        </label>
+        ${_isPowerPlus()?`<button class="btn ${r.enabled?'btn-ghost':'btn-success'} btn-sm" onclick="toggleRule(${r.id},${!r.enabled})">${r.enabled?'⏸ Deaktivieren':'▶ Aktivieren'}</button>`:''}
         ${_isPowerPlus()?`<button class="btn btn-ghost btn-sm" title="Bearbeiten" onclick="editRule(${r.id})">✎</button>`:''}
         ${_isPowerPlus()?`<button class="btn btn-danger btn-sm" title="Löschen" onclick="deleteRule(${r.id})">✕</button>`:''}
       </div>
@@ -7223,7 +7284,20 @@ function _logEventForm(c, uid) {
     </div>`;
 }
 
+function _fmtDelay(sec) {
+  return sec < 60 ? `${sec} s` : sec % 60 && sec < 600 ? `${Math.floor(sec/60)} min ${sec%60} s` : `${Math.round(sec/60)} min`;
+}
+
+function _setSessionMachine(uid, value) {
+  const c = _editConditions.find(x => x._uid === uid);
+  if (!c) return;
+  const on = c.type === 'session_active' || c.type === 'machine_active';
+  c.type = value ? (on ? 'machine_active' : 'machine_inactive') : (on ? 'session_active' : 'session_none');
+  c.source_machine_id = parseInt(value) || null;
+}
+
 function _condDefaults(type) {
+  if (type === 'power_low') return {type, source_machine_id: null, power_off_w: 10};
   if (type === 'power')    return {type, source_machine_id: null, power_on_w: 100, power_off_w: 20};
   if (type === 'schedule') return {type, days: '1,2,3,4,5', time_on: '08:00', time_off: '18:00'};
   if (type === 'log_event') return {type, log_types: 'plug_external_on', any_machine: true, source_machine_id: null};
@@ -7235,6 +7309,7 @@ function _condForm(c, uid) {
     .filter(m => m.plug_type && m.plug_type !== 'none')
     .map(m => `<option value="${m.id}" ${m.id===c.source_machine_id?'selected':''}>${escHtml(m.name)}</option>`)
     .join('');
+  const isSession = ['session_active','session_none','machine_active','machine_inactive'].includes(c.type);
   let fields = '';
   if (c.type === 'power') {
     fields = `
@@ -7267,22 +7342,51 @@ function _condForm(c, uid) {
       </label>`;
     }).join('');
     fields = `
-      <div style="display:flex;flex-wrap:wrap;gap:6px;align-items:center;flex:3">
+      <div style="display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center;flex-basis:100%">
+        <span style="font-size:14px;font-weight:600;color:var(--text-mid);flex-basis:100%">${COND_LABELS.schedule}</span>
         ${dayBoxes}
       </div>
-      <div style="display:flex;gap:6px;align-items:center;flex:2">
+      <div style="display:flex;gap:6px;align-items:center;flex-basis:100%">
         <input class="form-input" type="time" value="${escHtml(c.time_on||'08:00')}" style="width:100px"
           onchange="_editConditions.find(x=>x._uid==${uid}).time_on=this.value">
         <span style="color:var(--text-muted)">–</span>
         <input class="form-input" type="time" value="${escHtml(c.time_off||'18:00')}" style="width:100px"
           onchange="_editConditions.find(x=>x._uid==${uid}).time_off=this.value">
-      </div>`;
+      </div>
+      <div style="font-size:13px;color:var(--text-muted);line-height:1.5">Auch über Mitternacht, z.B. 22:00–06:00. Der Wochentag gilt dann für den Beginn.</div>`;
   } else if (c.type === 'log_event') {
     fields = _logEventForm(c, uid);
+  } else if (c.type === 'power_low') {
+    fields = `
+      <div style="display:flex;flex-direction:column;gap:8px;flex:1">
+        <div style="display:flex;align-items:center;gap:8px">
+          <label style="font-size:14px;color:var(--text-muted);width:140px;flex-shrink:0">Überwachte Maschine</label>
+          <select class="form-input" style="flex:1;min-width:0" onchange="_condSet(${uid},'source_machine_id',parseInt(this.value)||null)">
+            <option value="">Auswählen…</option>${machineOpts}
+          </select>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px">
+          <label style="font-size:14px;color:var(--text-muted);width:140px;flex-shrink:0">Verbrauch unter</label>
+          <input class="form-input" type="number" min="1" value="${c.power_off_w||''}" style="width:90px" onchange="_condSet(${uid},'power_off_w',parseFloat(this.value))">
+          <span style="font-size:14px;color:var(--text-muted)">Watt</span>
+        </div>
+        <div style="font-size:13px;color:var(--text-muted);line-height:1.5">Ausgeschaltet zählt auch als «unter». Für «fertig» zusätzlich «Maschine in Betrieb» mit derselben Maschine wählen.</div>
+      </div>`;
+  } else if (isSession) {
+    const on = c.type === 'session_active' || c.type === 'machine_active';
+    const opts = [...cache.machines].filter(m => (m.plug_type && m.plug_type !== 'none') || m.id === c.source_machine_id).sort((a,b) => a.name.localeCompare(b.name,'de'))
+      .map(m => `<option value="${m.id}" ${m.id===c.source_machine_id?'selected':''}>${escHtml(m.name)}</option>`).join('');
+    fields = `<div style="display:flex;align-items:center;gap:8px;flex:1;min-width:0">
+        <span style="font-size:14px;font-weight:600;color:var(--text-mid);flex-shrink:0">${on?'▶ In Betrieb':'⏹ Nicht in Betrieb'}</span>
+        <select class="form-input" style="flex:1;min-width:0" onchange="_setSessionMachine(${uid},this.value)">
+          <option value="">${on?'Mindestens eine Maschine':'Keine einzige Maschine läuft'}</option>${opts}
+        </select>
+      </div>
+      <div class="rule-close-hint" style="display:none;font-size:13px;color:var(--text-muted);line-height:1.5;flex-basis:100%">Beim Schliessen zählen nur Maschinen mit «Bei Raumschluss ausschalten». Ein langer 3D-Druck hindert das Schliessen nicht.</div>`;
   } else {
     fields = `<span style="font-size:15px;color:var(--text-muted);flex:1">${escHtml(COND_LABELS[c.type]||c.type)} — keine weiteren Einstellungen</span>`;
   }
-  const isVertical = c.type === 'power' || c.type === 'log_event';
+  const isVertical = ['power','power_low','schedule','log_event'].includes(c.type) || isSession;
   return `<div style="display:flex;gap:8px;align-items:flex-start;flex-wrap:wrap;margin-bottom:8px;padding:10px 12px;background:var(--surface2);border:1px solid var(--border);border-radius:8px" data-cuid="${uid}">
     ${isVertical ? '' : `<span style="font-size:14px;font-weight:600;color:var(--text-mid);width:90px;flex-shrink:0;padding-top:6px">${escHtml(COND_LABELS[c.type]||c.type)}</span>`}
     <div style="display:flex;gap:6px;align-items:flex-start;flex:1;flex-wrap:wrap">${fields}</div>
@@ -7303,6 +7407,10 @@ function _renderConditions() {
   const el = document.getElementById('rule-conditions-list');
   if (!el) return;
   el.innerHTML = _editConditions.map(c => _condForm(c, c._uid)).join('');
+  const closing = document.getElementById('rule-action').value === 'room_close';
+  el.querySelectorAll('.rule-close-hint').forEach(x => { x.style.display = closing ? '' : 'none'; });
+  // Ereignisse lösen sofort aus, eine Mindestdauer ergibt dort keinen Sinn
+  document.getElementById('rule-hold-row').style.display = _editConditions.some(c => c.type === 'log_event') ? 'none' : '';
 }
 
 function addCondition(type) {
@@ -7325,7 +7433,7 @@ function _addCondMenu(actionType) {
   if (actionType !== 'notify') exclude.push('log_event');
   const entries = Object.entries(COND_LABELS).filter(([t]) => !exclude.includes(t));
   return `<div style="position:relative;display:inline-block">
-    <button class="btn btn-ghost btn-sm" onclick="this.nextElementSibling.style.display=this.nextElementSibling.style.display==='block'?'none':'block'">+ Bedingung ▾</button>
+    <button class="btn btn-ghost btn-sm" style="white-space:nowrap" onclick="this.nextElementSibling.style.display=this.nextElementSibling.style.display==='block'?'none':'block'">+ Bedingung ▾</button>
     <div style="display:none;position:absolute;bottom:calc(100% + 4px);right:0;z-index:100;background:var(--surface);border:1px solid var(--border);border-radius:8px;min-width:200px;padding:4px 0;box-shadow:0 4px 12px rgba(0,0,0,.3)">
       ${entries.map(([t,l])=>`<div style="padding:8px 14px;cursor:pointer;font-size:15px;white-space:nowrap" onmousedown="addCondition('${t}');this.closest('div[style*=absolute]').style.display='none'">${escHtml(l)}</div>`).join('')}
     </div>
@@ -7337,13 +7445,15 @@ function _ruleModalBody(r) {
   const machOpts = machines.map(m => `<option value="${m.id}" ${r&&m.id===r.target_machine_id?'selected':''}>${escHtml(m.name)}</option>`).join('');
   const at = r?.action_type || 'machine';
   const isMachine = at === 'machine';
+  const hasTarget = isMachine || at === 'machine_off';
   return `
     <div class="form-group"><label class="form-label">Name</label>
       <input class="form-input" id="rule-name" value="${escHtml(r?.name||'')}" placeholder="z.B. Absaugung" required>
     </div>
     <div class="form-group"><label class="form-label">Aktion</label>
       <select class="form-input" id="rule-action" onchange="_onActionTypeChange(this.value)" ${r?'disabled':''}>
-        <option value="machine"    ${at==='machine'   ?'selected':''}>🏭 Maschine schalten</option>
+        <option value="machine"    ${at==='machine'   ?'selected':''}>🏭 Maschine einschalten, solange die Bedingungen gelten</option>
+        <option value="machine_off" ${at==='machine_off'?'selected':''}>⭘ Maschine ausschalten</option>
         <option value="room_open"  ${at==='room_open' ?'selected':''}>🟢 ${escHtml(_spaceName)} öffnen</option>
         <option value="room_close" ${at==='room_close'?'selected':''}>🔴 ${escHtml(_spaceName)} schliessen</option>
         <option value="notify"     ${at==='notify'    ?'selected':''}>🔔 Push-Nachricht senden</option>
@@ -7352,12 +7462,12 @@ function _ruleModalBody(r) {
     <div id="rule-room-hint" style="display:${at==='room_open'||at==='room_close'?'block':'none'};margin:-4px 0 12px;padding:10px 12px;background:color-mix(in srgb,var(--accent) 8%,transparent);border:1px solid color-mix(in srgb,var(--accent) 30%,transparent);border-radius:8px;font-size:14px;color:var(--text-mid);line-height:1.5">
       <strong style="color:var(--accent)">Hinweis:</strong> Das Ende des Zeitplans führt <em>nicht</em> automatisch die Gegenaktion aus. Für zeitgesteuertes Öffnen <em>und</em> Schliessen zwei separate Regeln anlegen — eine mit «${escHtml(_spaceName)} öffnen», eine mit «${escHtml(_spaceName)} schliessen».
     </div>
-    <div id="rule-target-row" class="form-group" style="${isMachine?'':'display:none'}">
+    <div id="rule-target-row" class="form-group" style="${hasTarget?'':'display:none'}">
       <label class="form-label">Ziel-Maschine</label>
-      <select class="form-input" id="rule-target" ${r&&isMachine?'disabled':''}>
+      <select class="form-input" id="rule-target" ${r&&hasTarget?'disabled':''}>
         <option value="">Auswählen…</option>${machOpts}
       </select>
-      ${r&&isMachine?`<input type="hidden" id="rule-target-hidden" value="${r.target_machine_id}">`:''}</div>
+      ${r&&hasTarget?`<input type="hidden" id="rule-target-hidden" value="${r.target_machine_id}">`:''}</div>
     <div id="rule-notify-row" class="form-group" style="${at==='notify'?'':'display:none'}">
       <label class="form-label">ntfy-Topic</label>
       <select class="form-input" id="rule-notify-topic">
@@ -7377,6 +7487,10 @@ function _ruleModalBody(r) {
       <div id="rule-conditions-list"></div>
       <div id="rule-cond-error" style="color:var(--danger);font-size:14px;display:none;margin-top:4px"></div>
     </div>
+    <div id="rule-hold-row" class="form-group">
+      <label class="form-label">Erst auslösen nach (Minuten) <span style="font-weight:400;color:var(--text-muted)">— so lange müssen die Bedingungen ununterbrochen erfüllt sein, 0 = sofort</span></label>
+      <input class="form-input" id="rule-hold" type="number" min="0" step="0.5" value="${(r?.on_delay_sec??0)/60}" style="width:120px">
+    </div>
     <div id="rule-delay-row" class="form-group" style="${isMachine?'':'display:none'}">
       <label class="form-label">Nachlaufzeit (Sekunden) <span style="font-weight:400;color:var(--text-muted)">— wie lange nach Bedingungsende noch eingeschaltet bleibt</span></label>
       <input class="form-input" id="rule-delay" type="number" min="0" value="${r?.off_delay_sec??0}" style="width:120px">
@@ -7387,7 +7501,7 @@ function _onActionTypeChange(val) {
   const isMachine = val === 'machine';
   const isRoom    = val === 'room_open' || val === 'room_close';
   const isNotify  = val === 'notify';
-  document.getElementById('rule-target-row').style.display     = isMachine ? '' : 'none';
+  document.getElementById('rule-target-row').style.display     = val.startsWith('machine') ? '' : 'none';
   document.getElementById('rule-delay-row').style.display      = isMachine ? '' : 'none';
   document.getElementById('rule-room-hint').style.display      = isRoom    ? 'block' : 'none';
   document.getElementById('rule-notify-row').style.display     = isNotify  ? '' : 'none';
@@ -7395,8 +7509,8 @@ function _onActionTypeChange(val) {
   document.getElementById('rule-cond-menu-wrap').innerHTML     = _addCondMenu(val);
   if (!isNotify && _editConditions.some(c => c.type === 'log_event')) {
     _editConditions = _editConditions.filter(c => c.type !== 'log_event');
-    _renderConditions();
   }
+  _renderConditions();
 }
 
 function _collectRule() {
@@ -7405,7 +7519,7 @@ function _collectRule() {
   const action_type = (document.getElementById('rule-action')?.value) || 'machine';
   const delay      = parseInt(document.getElementById('rule-delay')?.value) || 0;
   let target_machine_id = null;
-  if (action_type === 'machine') {
+  if (action_type.startsWith('machine')) {
     const targetEl = document.getElementById('rule-target-hidden') || document.getElementById('rule-target');
     target_machine_id = parseInt(targetEl?.value) || null;
     if (!target_machine_id) { showToast('Ziel-Maschine auswählen','error'); return null; }
@@ -7422,7 +7536,9 @@ function _collectRule() {
       if (c.power_on_w <= c.power_off_w) { showToast('Einschaltschwelle muss höher als Ausschaltschwelle sein','error'); return null; }
     } else if (c.type === 'schedule') {
       if (!c.days) { showToast('Zeitplan: Wochentage auswählen','error'); return null; }
-      if (!c.time_on || !c.time_off || c.time_off <= c.time_on) { showToast('Zeitplan: gültige Zeiten eingeben','error'); return null; }
+      if (!c.time_on || !c.time_off || c.time_off === c.time_on) { showToast('Zeitplan: Beginn und Ende eingeben (nicht gleich)','error'); return null; }
+    } else if (c.type === 'power_low') {
+      if (!c.source_machine_id || !(c.power_off_w > 0)) { showToast('Leistung unter: Maschine und Watt eingeben','error'); return null; }
     } else if (c.type === 'log_event') {
       if (!c.log_types) { showToast('Logeintrag: mindestens ein Ereignis auswählen','error'); return null; }
       if (!c.any_machine && !c.source_machine_id) { showToast('Logeintrag: Maschine auswählen','error'); return null; }
@@ -7436,7 +7552,7 @@ function _collectRule() {
     notify_message = document.getElementById('rule-notify-msg')?.value.trim() || null;
   }
   const conditions = _editConditions.map(({_uid, ...c}) => c);
-  return {name, action_type, target_machine_id, off_delay_sec: delay, conditions, notify_topic_id, notify_message: notify_message ?? '', cooldown_sec: Math.round(_editCooldownMin * 60)};
+  return {name, action_type, target_machine_id, off_delay_sec: delay, on_delay_sec: Math.round(Math.max(0, parseFloat(document.getElementById('rule-hold').value) || 0) * 60), conditions, notify_topic_id, notify_message: notify_message ?? '', cooldown_sec: Math.round(_editCooldownMin * 60)};
 }
 
 function showAddRule() {
@@ -7463,16 +7579,40 @@ function editRule(id) {
   _renderConditions();
 }
 
+// Ist das Zielgerät gerade durch diese Regel eingeschaltet, schaltet es danach niemand mehr aus: nachfragen
+async function _askReleaseTarget(r, title, label, text) {
+  const states = r.action_type === 'machine' ? await apiSilent('GET', '/automations/states') : null;
+  const holds  = ['on','countdown'].includes(states?.[r.id]?.state);
+  return new Promise(resolve => openModal(title, `<p style="margin:0;line-height:1.5">${text}</p>
+    ${holds?`<label style="display:flex;gap:10px;align-items:flex-start;margin-top:14px;cursor:pointer;line-height:1.5"><input type="checkbox" id="rule-release-off" checked style="width:16px;height:16px;margin-top:4px;flex:none">
+      <span><strong>${escHtml(r.target_machine_name||'Maschine')}</strong> jetzt ausschalten. Sie ist durch diese Regel eingeschaltet und bleibt sonst an.</span></label>`:''}`,
+    () => { const off = !!document.getElementById('rule-release-off')?.checked; closeModal(); resolve({off}); }, label, () => resolve(null), 'display'));
+}
+
+async function _switchOffReleased(r) {
+  const res = await POST(`/machines/${r.target_machine_id}/switch?action=off`);
+  if (!res?.ok) showToast(`${r.target_machine_name} liess sich nicht ausschalten`, 'error');
+}
+
 async function toggleRule(id, enabled) {
-  await PATCH(`/automations/${id}`, {enabled});
+  const r = _rules.find(x => x.id === id); if (!r) return;
+  let ask = null;
+  if (!enabled && r.action_type === 'machine') {
+    ask = await _askReleaseTarget(r, 'Regel deaktivieren', 'Deaktivieren', `«${escHtml(r.name||r.target_machine_name||'')}» bleibt gespeichert, wird aber nicht mehr ausgeführt.`);
+    if (!ask) return;
+  }
+  if (!await PATCH(`/automations/${id}`, {enabled})) return;
+  if (ask?.off) await _switchOffReleased(r);
   await loadAutomations();
+  showToast(enabled ? 'Regel aktiviert' : 'Regel deaktiviert', enabled ? 'success' : 'warn');
 }
 
 async function deleteRule(id) {
-  const r = _rules.find(x => x.id === id);
-  const label = r?.name || r?.target_machine_name || '';
-  if (!confirm(`Regel «${label}» löschen?`)) return;
-  if (await DELETE(`/automations/${id}`)) { await loadAutomations(); showToast('Gelöscht','warn'); }
+  const r = _rules.find(x => x.id === id); if (!r) return;
+  const ask = await _askReleaseTarget(r, 'Regel löschen', 'Löschen', `«${escHtml(r.name||r.target_machine_name||'')}» endgültig löschen? Wird sie nur vorübergehend nicht gebraucht, kannst du sie stattdessen deaktivieren.`);
+  if (!ask || !await DELETE(`/automations/${id}`)) return;
+  if (ask.off) await _switchOffReleased(r);
+  await loadAutomations(); showToast('Gelöscht','warn');
 }
 
 

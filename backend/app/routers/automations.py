@@ -1,13 +1,14 @@
 """
 Automationen — kombiniertes Regelwerk mit Trigger-Bedingungen.
 
-Jede Regel hat eine Ziel-Maschine (ein-/ausschalten) und beliebig viele
-Bedingungen (AND-verknüpft). Bedingungstypen:
+Jede Regel hat eine Aktion und beliebig viele Bedingungen (AND-verknüpft). Bedingungstypen:
   power          – Quell-Maschine überschreitet Watt-Schwelle
-  schedule       – Wochentag + Zeitfenster
+  power_low      – Quell-Maschine verbraucht weniger als power_off_w
+  schedule       – Wochentag + Zeitfenster (auch über Mitternacht, der Wochentag gilt für den Beginn)
   room_open      – Raum ist geöffnet
   room_closed    – Raum ist geschlossen
-  session_active – mindestens eine aktive Maschinen-Session
+  session_active / session_none     – irgendeine / keine Maschine in Betrieb
+  machine_active / machine_inactive – bestimmte Maschine in Betrieb / nicht in Betrieb
   log_event      – Auslöser: neuer Eintrag im Aktivitätslog (nur Aktion notify, höchstens einer pro Regel)
 """
 from datetime import time as TimeType
@@ -26,6 +27,11 @@ from app.services.rule_watcher import EVENT_EXCLUDED_TYPES
 router = APIRouter(prefix="/automations", tags=["automations"])
 
 
+ACTION_TYPES = ("machine", "machine_off", "room_open", "room_close", "notify")
+TARGET_ACTIONS = ("machine", "machine_off")
+SOURCE_TYPES = ("power", "power_low", "machine_active", "machine_inactive")   # brauchen source_machine_id
+
+
 # ── Pydantic ──────────────────────────────────────────────────────────────────
 
 class ConditionIn(BaseModel):
@@ -42,9 +48,10 @@ class ConditionIn(BaseModel):
 
 class RuleIn(BaseModel):
     name:              str
-    action_type:       str           = "machine"  # machine | room_open | room_close | notify
+    action_type:       str           = "machine"  # siehe ACTION_TYPES
     target_machine_id: Optional[int] = None
     off_delay_sec:     int           = 0
+    on_delay_sec:      int           = 0
     enabled:           bool          = True
     conditions:        List[ConditionIn] = []
     notify_topic_id:   Optional[int] = None
@@ -56,6 +63,7 @@ class RulePatch(BaseModel):
     name:              Optional[str]             = None
     action_type:       Optional[str]             = None
     off_delay_sec:     Optional[int]             = None
+    on_delay_sec:      Optional[int]             = None
     enabled:           Optional[bool]            = None
     conditions:        Optional[List[ConditionIn]] = None
     notify_topic_id:   Optional[int]             = None
@@ -81,12 +89,16 @@ def _log_types(c: ConditionIn) -> list[str]:
     return list(dict.fromkeys(t.strip() for t in (c.log_types or "").split(",") if t.strip()))
 
 
-def _validate_event_use(action_type: str, conditions: List[ConditionIn]) -> None:
+def _validate_use(action_type: str, target_id: Optional[int], conditions: List[ConditionIn]) -> None:
     events = sum(c.type == "log_event" for c in conditions)
     if events and action_type != "notify":
         raise HTTPException(400, "Der Auslöser «Logeintrag» ist nur mit der Aktion Push-Nachricht möglich")
     if events > 1:
         raise HTTPException(400, "Nur ein Auslöser «Logeintrag» pro Regel — mehrere Ereignisse darin zusammenfassen")
+    if action_type == "machine" and any(
+            c.type in ("machine_active", "machine_inactive") and c.source_machine_id == target_id for c in conditions):
+        raise HTTPException(400, "Die Bedingung darf sich nicht auf die Ziel-Maschine selbst beziehen: "
+                                 "Das Schalten würde die Bedingung ändern")
 
 
 def _validate_condition(c: ConditionIn) -> None:
@@ -98,8 +110,14 @@ def _validate_condition(c: ConditionIn) -> None:
     elif c.type == "schedule":
         if not c.days or not c.time_on or not c.time_off:
             raise HTTPException(400, "schedule: days, time_on und time_off erforderlich")
-        if c.time_off <= c.time_on:
-            raise HTTPException(400, "Ausschaltzeit muss nach Einschaltzeit liegen")
+        if _parse_time(c.time_off) == _parse_time(c.time_on):
+            raise HTTPException(400, "Beginn und Ende des Zeitplans dürfen nicht gleich sein")
+    elif c.type == "power_low":
+        if c.source_machine_id is None or not c.power_off_w or c.power_off_w <= 0:
+            raise HTTPException(400, "power_low: source_machine_id und power_off_w (grösser als 0) erforderlich")
+    elif c.type in ("machine_active", "machine_inactive"):
+        if c.source_machine_id is None:
+            raise HTTPException(400, f"{c.type}: source_machine_id erforderlich")
     elif c.type == "log_event":
         types = _log_types(c)
         if not types:
@@ -109,17 +127,17 @@ def _validate_condition(c: ConditionIn) -> None:
                 raise HTTPException(400, f"log_event: Ereignis {t!r} ist nicht erlaubt")
         if not c.any_machine and c.source_machine_id is None:
             raise HTTPException(400, "log_event: Maschine wählen oder «alle Maschinen»")
-    elif c.type not in ("room_open", "room_closed", "session_active"):
+    elif c.type not in ("room_open", "room_closed", "session_active", "session_none"):
         raise HTTPException(400, f"Unbekannter Bedingungstyp: {c.type!r}")
 
 
 def _build_condition_obj(c: ConditionIn, rule_id: int) -> RuleCondition:
     _validate_condition(c)
     cond = RuleCondition(rule_id=rule_id, type=c.type)
-    if c.type == "power":
+    if c.type in SOURCE_TYPES:
         cond.source_machine_id = c.source_machine_id
-        cond.power_on_w  = c.power_on_w
-        cond.power_off_w = c.power_off_w
+        cond.power_on_w  = c.power_on_w if c.type == "power" else None
+        cond.power_off_w = c.power_off_w if c.type in ("power", "power_low") else None
     elif c.type == "schedule":
         cond.days    = c.days
         cond.time_on  = _parse_time(c.time_on)
@@ -133,7 +151,7 @@ def _build_condition_obj(c: ConditionIn, rule_id: int) -> RuleCondition:
 
 def _cond_out(c: RuleCondition, machines: dict) -> dict:
     d: dict = {"id": c.id, "type": c.type}
-    if c.type == "power":
+    if c.type in SOURCE_TYPES:
         d["source_machine_id"]   = c.source_machine_id
         d["source_machine_name"] = machines.get(c.source_machine_id, "?")
         d["power_on_w"]  = c.power_on_w
@@ -169,6 +187,7 @@ async def _rule_out(rule: AutomationRule, db: AsyncSession) -> dict:
         "target_machine_id":   rule.target_machine_id,
         "target_machine_name": tm_name,
         "off_delay_sec":       rule.off_delay_sec,
+        "on_delay_sec":        rule.on_delay_sec,
         "enabled":             rule.enabled,
         "conditions":          [_cond_out(c, machines) for c in conds],
         "notify_topic_id":     rule.notify_topic_id,
@@ -203,12 +222,12 @@ async def create_rule(
     db: AsyncSession = Depends(get_db),
     current: User = Depends(require_power_manager),
 ):
-    if payload.action_type not in ("machine", "room_open", "room_close", "notify"):
+    if payload.action_type not in ACTION_TYPES:
         raise HTTPException(400, "Ungültiger action_type")
     tm = None
-    if payload.action_type == "machine":
+    if payload.action_type in TARGET_ACTIONS:
         if not payload.target_machine_id:
-            raise HTTPException(400, "Ziel-Maschine erforderlich für action_type 'machine'")
+            raise HTTPException(400, "Ziel-Maschine erforderlich")
         tm = (await db.execute(select(Machine).where(Machine.id == payload.target_machine_id))).scalar_one_or_none()
         if not tm:
             raise HTTPException(404, "Ziel-Maschine nicht gefunden")
@@ -216,13 +235,14 @@ async def create_rule(
         raise HTTPException(400, "notify_topic_id erforderlich für action_type 'notify'")
     if not payload.conditions:
         raise HTTPException(400, "Mindestens eine Bedingung erforderlich")
-    _validate_event_use(payload.action_type, payload.conditions)
+    _validate_use(payload.action_type, payload.target_machine_id, payload.conditions)
 
     rule = AutomationRule(
         name=payload.name.strip(),
         action_type=payload.action_type,
-        target_machine_id=payload.target_machine_id if payload.action_type == "machine" else None,
+        target_machine_id=payload.target_machine_id if payload.action_type in TARGET_ACTIONS else None,
         off_delay_sec=max(0, payload.off_delay_sec),
+        on_delay_sec=max(0, payload.on_delay_sec),
         enabled=payload.enabled,
         notify_topic_id=payload.notify_topic_id if payload.action_type == "notify" else None,
         notify_message=payload.notify_message.strip() if payload.notify_message else None,
@@ -257,8 +277,14 @@ async def update_rule(
     if not rule:
         raise HTTPException(404, "Regel nicht gefunden")
 
+    if payload.action_type is not None and payload.action_type != rule.action_type:
+        if payload.action_type not in ACTION_TYPES:
+            raise HTTPException(400, "Ungültiger action_type")
+        if payload.action_type in TARGET_ACTIONS and not rule.target_machine_id:
+            raise HTTPException(400, "Die Regel hat keine Ziel-Maschine, bitte neu anlegen")
+    was_enabled = rule.enabled
     if payload.conditions is not None:
-        _validate_event_use(payload.action_type or rule.action_type, payload.conditions)
+        _validate_use(payload.action_type or rule.action_type, rule.target_machine_id, payload.conditions)
     elif payload.action_type and payload.action_type != "notify":
         existing = (await db.execute(select(RuleCondition).where(RuleCondition.rule_id == rule_id))).scalars().all()
         if any(c.type == "log_event" for c in existing):
@@ -270,6 +296,8 @@ async def update_rule(
         rule.action_type = payload.action_type
     if payload.off_delay_sec is not None:
         rule.off_delay_sec = max(0, payload.off_delay_sec)
+    if payload.on_delay_sec is not None:
+        rule.on_delay_sec = max(0, payload.on_delay_sec)
     if payload.enabled is not None:
         rule.enabled = payload.enabled
     if payload.notify_topic_id is not None:
@@ -293,8 +321,9 @@ async def update_rule(
     rule.target_machine = tm
     result = await _rule_out(rule, db)
     uid = current.id
+    what = "aktualisiert" if rule.enabled == was_enabled else "aktiviert" if rule.enabled else "deaktiviert"
     await log_svc.log(db, LogType.rule_updated,
-                      f"Regel '{rule.name or rule.id}' aktualisiert",
+                      f"Regel '{rule.name or rule.id}' {what}",
                       user_id=uid)
     return result
 

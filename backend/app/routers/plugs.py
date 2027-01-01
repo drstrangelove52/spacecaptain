@@ -9,6 +9,7 @@ from sqlalchemy import select, func
 from app.database import get_db
 from app.models import Plug, Machine, MachinePlug, SystemSettings, User, PlugType, LogType, PlugScanExclusion
 from app.schemas import PlugCreate, PlugUpdate, PlugOut
+from app.services.session import runs_unattended
 from app.services.auth import get_current_user, require_power_manager
 from app.services.plug import switch_plug, discover_devices, set_plug_auth, generate_password, clear_plug_auth, get_plug_status
 from app.services import logger as log_svc
@@ -200,10 +201,16 @@ async def assign_plug(
         machine.plug_ip    = plug.plug_ip
         machine.plug_token = plug.plug_token
 
+    # Sichere Vorgabe: ohne Leerlauf-Automatik darf die Maschine nach dem Schliessen nicht weiterlaufen
+    force_off_set = runs_unattended(machine)
+    if force_off_set:
+        machine.force_off_on_close = True
+
     await db.commit()
-    await log_svc.log(db, LogType.plug_assigned, f"Plug {plug.name} → {machine.name} zugewiesen",
+    await log_svc.log(db, LogType.plug_assigned, f"Plug {plug.name} → {machine.name} zugewiesen"
+                      + (" («Bei Raumschluss ausschalten» aktiviert, keine Leerlauf-Automatik)" if force_off_set else ""),
                       machine_id=machine.id, user_id=current.id)
-    return {"ok": True}
+    return {"ok": True, "force_off_set": force_off_set}
 
 
 @router.post("/{plug_id}/unassign")

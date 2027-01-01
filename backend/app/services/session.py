@@ -152,60 +152,74 @@ async def end_session(
     return session
 
 
+def has_idle_policy(machine) -> bool:
+    return (machine.idle_power_w or 0) > 0 and (machine.idle_timeout_min or 0) > 0
+
+
+def runs_unattended(machine) -> bool:
+    """Hat einen Stecker, bleibt bei Raumschluss an und hat keine Leerlauf-Automatik: liefe unbegrenzt weiter."""
+    return bool(machine.plug_type != "none" and machine.plug_ip) \
+        and not machine.force_off_on_close and not has_idle_policy(machine)
+
+
+# Maschinen, deren Leerlauf-Abschaltung fehlschlug (nur einmal pro Ausfall loggen)
+_idle_off_failed: set[int] = set()
+
+
+async def check_idle(db: AsyncSession) -> None:
+    """Schaltet Maschinen nach Ablauf ihrer Leerlaufzeit ab."""
+    from app.services.system_settings import get_system_settings
+    idle_since = idle_since_global
+    query = select(Machine).where(
+        Machine.plug_type != "none",
+        Machine.idle_power_w.is_not(None),
+        Machine.idle_timeout_min.is_not(None),
+        Machine.session_started_at.is_not(None),      # Gast- UND Manager-Sessions
+    )
+    # Gesperrt/in Wartung: bei offenem Raum arbeitet evtl. jemand daran, nach dem Schliessen nicht mehr
+    if (await get_system_settings(db)).room_open:
+        query = query.where(Machine.status == "online")
+
+    for m in (await db.execute(query)).scalars().all():
+        name, machine_id = m.name, m.id
+        try:
+            power = (await get_plug_status(m)).get("power_w")
+            if power is None or power > m.idle_power_w:
+                idle_since.pop(machine_id, None)
+                continue
+            since    = idle_since.setdefault(machine_id, datetime.utcnow())
+            idle_min = (datetime.utcnow() - since).total_seconds() / 60
+            if idle_min < m.idle_timeout_min:
+                continue
+
+            ok, msg = await switch_all_machine_plugs(m, "off", db)
+            if not ok:                                 # noch an: Session läuft weiter, nächster Versuch in 60 s
+                log.warning(f"Idle-Timeout: {name} liess sich nicht ausschalten — {msg}")
+                if machine_id not in _idle_off_failed:
+                    _idle_off_failed.add(machine_id)
+                    await log_svc.log(db, LogType.error, f"Leerlauf-Abschaltung fehlgeschlagen: {name} — {msg}",
+                                      machine_id=machine_id)
+                continue
+            _idle_off_failed.discard(machine_id)
+            log.info(f"Idle-Timeout: {name} nach {idle_min:.1f} min")
+            duration_h = (datetime.utcnow() - m.session_started_at).total_seconds() / 3600
+            await end_session(db, m, ended_by=SessionEndedBy.idle_timeout, energy_wh=power * duration_h)
+            await log_svc.log(db, LogType.idle_off,
+                              f"Leerlauf-Abschaltung: {name} nach {idle_min:.0f} min — {msg}",
+                              machine_id=machine_id, meta={"power_w": power, "idle_min": idle_min})
+            idle_since.pop(machine_id, None)
+        except Exception as e:
+            log.error(f"Idle-Watcher Fehler ({name}): {e}")
+
+
 async def idle_watcher(app):
     """Prüft alle 60s ob Maschinen im Leerlauf sind und schaltet sie ab."""
     from app.database import AsyncSessionLocal
-
-    # Lokaler Alias auf das globale Dict
-    idle_since = idle_since_global
-
     while True:
         await asyncio.sleep(60)
         try:
             async with AsyncSessionLocal() as db:
-                result = await db.execute(
-                    select(Machine).where(
-                        Machine.status == "online",
-                        Machine.plug_type != "none",
-                        Machine.idle_power_w != None,
-                        Machine.idle_timeout_min != None,
-                        Machine.session_started_at != None,  # Gast- UND Manager-Sessions
-                    )
-                )
-                machines = result.scalars().all()
-
-                for m in machines:
-                    status = await get_plug_status(m)
-                    power = status.get("power_w")
-
-                    if power is None:
-                        idle_since.pop(m.id, None)
-                        continue
-
-                    if power <= m.idle_power_w:
-                        if m.id not in idle_since:
-                            idle_since[m.id] = datetime.utcnow()
-                        else:
-                            idle_min = (datetime.utcnow() - idle_since[m.id]).total_seconds() / 60
-                            if idle_min >= m.idle_timeout_min:
-                                log.info(f"Idle-Timeout: {m.name} nach {idle_min:.1f} min")
-                                ok, msg = await switch_all_machine_plugs(m, "off", db)
-                                # Energie berechnen (power bekannt, Laufzeit aus session_started_at)
-                                energy_wh = None
-                                if m.session_started_at and power is not None:
-                                    duration_h = (datetime.utcnow() - m.session_started_at).total_seconds() / 3600
-                                    energy_wh = power * duration_h
-                                await end_session(db, m, ended_by=SessionEndedBy.idle_timeout, energy_wh=energy_wh)
-                                await log_svc.log(
-                                    db, LogType.idle_off,
-                                    f"Leerlauf-Abschaltung: {m.name} nach {idle_min:.0f} min — {msg}",
-                                    machine_id=m.id,
-                                    meta={"power_w": power, "idle_min": idle_min}
-                                )
-                                idle_since.pop(m.id, None)
-                    else:
-                        idle_since.pop(m.id, None)
-
+                await check_idle(db)
         except Exception as e:
             log.error(f"Idle-Watcher Fehler: {e}")
 
