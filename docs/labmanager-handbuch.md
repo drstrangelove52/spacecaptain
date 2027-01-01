@@ -192,7 +192,7 @@ Jede Maschine wird als Karte angezeigt mit:
    - **Kategorie** — entfällt bei aktivem Inventar-Modul (ergibt sich aus dem Standort, siehe [5a](#5a-inventar--standorte))
    - **Hersteller** / **Modell** *(optional)*
    - **Standort** *(optional)* — z. B. "Raum A, links"; bei aktivem Inventar-Modul der **Bereich**, optional mit Möbel und Ebene
-   - **Status** — Online / Offline / Wartung
+   - **Status** — Freigegeben / Gesperrt / In Wartung
    - **Kommentar** *(optional)* — Wird dem Gast bei der Anmeldung angezeigt (z. B. Sicherheitshinweise)
 3. **Smart Plug** konfigurieren (optional, siehe [Smarte Steckdosen](#14-smarte-steckdosen))
 4. **Leerlauf-Automatik** konfigurieren (Pflicht, wenn «Bei Raumschluss ausschalten» deaktiviert ist):
@@ -208,7 +208,9 @@ Klick auf eine Maschinenkarte öffnet die Detailansicht. Über **Bearbeiten** k�
 
 ### Status manuell setzen
 
-In der Bearbeitungsmaske kann der Status auf **Offline** oder **Wartung** gesetzt werden. Maschinen im Wartungsmodus sind für Gäste nicht zugänglich.
+Der Status lässt sich direkt auf der Maschinenkarte oder in der Bearbeitungsmaske ändern: **Freigegeben**, **Gesperrt** oder **In Wartung**. Gesperrte Maschinen und solche in Wartung sind für Gäste nicht zugänglich.
+
+Jeder Wechsel braucht eine **Begründung**, auch das Freigeben (z. B. «Linse ersetzt, Testschnitt ok»). Sie steht mit altem und neuem Status und dem Namen des Lab Managers im Aktivitätslog. Gäste sehen sie nicht; was Gäste sehen sollen, gehört ins Feld «Kommentar / Hinweis» der Maschine. Beim CSV-Import steht «CSV-Import» als Begründung.
 
 ### Ein- und Ausschalten, Makerspace öffnen und schliessen
 
@@ -754,7 +756,7 @@ Wenn ein konfigurierter Adapter nicht erreichbar ist, erscheint in der Maschinen
 
 ### Maschine ausser Betrieb nehmen
 
-**Maschinen** → Maschine bearbeiten → Status auf **Wartung** oder **Offline** setzen. Gäste können die Maschine nicht mehr starten.
+**Maschinen** → auf der Karte den Status auf **In Wartung** oder **Gesperrt** setzen und begründen. Gäste können die Maschine nicht mehr starten.
 
 ### Session eines Gastes beenden (Notfall)
 

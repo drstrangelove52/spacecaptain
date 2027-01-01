@@ -158,6 +158,7 @@ class MachineUpdate(BaseModel):
     value_new: Optional[float] = None
     owner_id: Optional[int] = None
     group_id: Optional[int] = None
+    status_reason: Optional[str] = None  # Pflicht, wenn sich der Status ändert; steht nur im Log
 
 class MachineOut(MachineBase):
     id: int

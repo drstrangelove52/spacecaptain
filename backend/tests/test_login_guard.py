@@ -76,7 +76,7 @@ async def test_manager_darf_maschinenstatus_aendern_aber_nicht_bearbeiten(client
     m = Machine(name="Fräse", category="Sonstiges", qr_token="tok-fraese")
     db.add(m)
     await db.commit()
-    r = await client.post(f"/api/machines/{m.id}/status", json={"status": "maintenance"}, headers=manager)
+    r = await client.post(f"/api/machines/{m.id}/status", json={"status": "maintenance", "reason": "Fräser stumpf"}, headers=manager)
     assert r.status_code == 200 and r.json()["status"] == "maintenance"
     assert (await client.post(f"/api/machines/{m.id}/status", json={"status": "kaputt"}, headers=manager)).status_code == 422
     assert (await client.post(f"/api/machines/{m.id}/status", json={"status": "online"})).status_code == 401

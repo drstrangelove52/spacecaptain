@@ -353,11 +353,13 @@ async def set_guest_blocked(guest_id: int, blocked: bool) -> dict:
 
 
 @mcp.tool()
-async def set_machine_status(machine_id: int, status: str) -> dict:
+async def set_machine_status(machine_id: int, status: str, reason: str) -> dict:
     """Maschinenstatus setzen: 'online', 'offline' oder 'maintenance'.
     Entspricht im UI "Freigegeben"/"Gesperrt"/"In Wartung" (nur die Anzeige-Labels
-    wurden umbenannt, die technischen Werte für dieses Tool bleiben unverändert)."""
-    return await _patch(f"/machines/{machine_id}/status", {"status": status})
+    wurden umbenannt, die technischen Werte für dieses Tool bleiben unverändert).
+    reason: Begründung des Wechsels (Pflicht, max. 300 Zeichen), steht im Aktivitätslog.
+    Nicht erfinden: Nennt der Benutzer keinen Grund, vorher nachfragen."""
+    return await _patch(f"/machines/{machine_id}/status", {"status": status, "reason": reason})
 
 
 @mcp.tool()

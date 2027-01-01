@@ -11,6 +11,7 @@ from app.models import (Machine, Guest, ActivityLog, MaintenanceInterval,
                          AutomationRule, RuleCondition, MachineCategory, MachineLocation,
                          MachineOwner, MachinePlug, SessionEndedBy, Battery)
 from app.services.inventory import positions_info
+from app.services.machine_status import log_status_change, require_reason
 from app.services.system_settings import get_system_settings
 from app.config import APP_TIMEZONE
 
@@ -573,15 +574,19 @@ async def mcp_set_machine_status(
     db: AsyncSession = Depends(get_db), _=Depends(require_mcp),
 ):
     """Maschinenstatus setzen: online | offline | maintenance.
-    Entspricht im UI "Freigegeben"/"Gesperrt"/"In Wartung"."""
+    Entspricht im UI "Freigegeben"/"Gesperrt"/"In Wartung". Ein Wechsel braucht eine Begründung (reason)."""
     machine = await db.get(Machine, machine_id)
     if not machine:
         raise HTTPException(404, "Maschine nicht gefunden")
     status = payload.get("status", "online")
     if status not in ("online", "offline", "maintenance"):
         raise HTTPException(400, "Status muss online, offline oder maintenance sein")
-    machine.status = status
-    await db.commit()
+    old = machine.status
+    if old != status:
+        reason = require_reason(payload.get("reason"))
+        machine.status = status
+        await db.commit()
+        await log_status_change(db, machine, old, reason, await _mcp_user_id(db))
     return {"ok": True, "machine": machine.name, "status": status}
 
 

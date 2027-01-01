@@ -24,6 +24,7 @@ from app.services.auth import get_current_user
 from app.services import logger as log_svc
 from app.services import inventory as inv_svc
 from app.services.plug import get_plug_status, switch_plug, switch_all_machine_plugs
+from app.services.machine_status import log_status_change, require_reason
 from app.services.room import open_room, require_open
 from app.services.system_settings import get_system_settings
 from app.config import APP_TIMEZONE
@@ -300,6 +301,15 @@ async def update_machine(
         if dup.scalar_one_or_none():
             raise HTTPException(400, f"Maschinen-Name '{changes['name']}' bereits vergeben")
     await _check_group(db, changes.get("group_id"))
+    reason = changes.pop("status_reason", None)
+    old_status = machine.status
+    status_changed = changes.get("status") is not None and changes["status"] != old_status
+    if status_changed:
+        reason = require_reason(reason)
+    else:
+        changes.pop("status", None)
+    # Das Formular schickt immer alle Felder; ins Log gehören nur die wirklich geänderten
+    other = [f for f, v in changes.items() if f != "status" and (getattr(machine, f) or None) != (v or None)]
     for field, value in changes.items():
         setattr(machine, field, value)
     if {"force_off_on_close", "idle_power_w", "idle_timeout_min", "plug_type", "plug_ip"} & changes.keys():
@@ -308,15 +318,19 @@ async def update_machine(
     await db.refresh(machine)
     if "location" in changes or "category" in changes:
         await inv_svc.sync_machine_area_from_text(db, machine)  # Inventar: Bereich nachziehen, Kategorie aus dem Bereich
-    await log_svc.log(db, LogType.machine_updated,
-                      f"Maschine {machine.name} bearbeitet",
-                      machine_id=machine.id, user_id=current.id,
-                      meta={"changed": list(changes.keys())})
+    if other or not status_changed:
+        await log_svc.log(db, LogType.machine_updated,
+                          f"Maschine {machine.name} bearbeitet",
+                          machine_id=machine.id, user_id=current.id,
+                          meta={"changed": other})
+    if status_changed:
+        await log_status_change(db, machine, old_status, reason, current.id)
     return await _machine_out(machine, db)
 
 
 class StatusPayload(BaseModel):
     status: MachineStatus
+    reason: str | None = None
 
 
 @router.post("/{machine_id}/status")
@@ -326,18 +340,17 @@ async def set_machine_status(
     db: AsyncSession = Depends(get_db),
     current: User = Depends(get_current_user),
 ):
-    """Betriebsstatus (Freigegeben / Gesperrt / In Wartung) ändern — Manager-Recht, ohne die übrigen Maschinendaten bearbeiten zu dürfen."""
+    """Betriebsstatus (Freigegeben / Gesperrt / In Wartung) ändern — Manager-Recht, ohne die übrigen Maschinendaten bearbeiten zu dürfen.
+    Ein Wechsel braucht eine Begründung."""
     machine = await db.get(Machine, machine_id)
     if not machine:
         raise HTTPException(404, "Maschine nicht gefunden")
     old = machine.status
-    machine.status = payload.status
-    await db.commit()
     if old != payload.status:
-        await log_svc.log(db, LogType.machine_updated,
-                          f"Status von {machine.name}: {getattr(old, 'value', old)} → {payload.status.value} (von {current.name})",
-                          machine_id=machine.id, user_id=current.id,
-                          meta={"changed": ["status"], "status": payload.status.value})
+        reason = require_reason(payload.reason)
+        machine.status = payload.status
+        await db.commit()
+        await log_status_change(db, machine, old, reason, current.id)
     return {"ok": True, "status": payload.status.value}
 
 
@@ -671,6 +684,7 @@ async def import_machines_confirm(
     imported = 0
     updated  = 0
     skipped  = 0
+    status_changes = []                                         # (Maschine, alter Status) fürs Log
     from app.models import MachineStatus
 
     for row in rows:
@@ -732,6 +746,8 @@ async def import_machines_confirm(
             machine.model = row.get("model")
             machine.serial_number = row.get("serial_number")
             machine.location = row.get("location")
+            if machine.status != status_enum:
+                status_changes.append((machine, machine.status))
             machine.status = status_enum
             machine.training_required = bool(row.get("training_required", True))
             machine.comment = row.get("comment")
@@ -752,5 +768,7 @@ async def import_machines_confirm(
             f"CSV-Import: {imported} Maschine(n) importiert, {updated} aktualisiert, {skipped} übersprungen",
             user_id=current.id,
         )
+    for machine, old in status_changes:
+        await log_status_change(db, machine, old, "CSV-Import", current.id)
 
     return {"imported": imported, "updated": updated, "skipped": skipped}

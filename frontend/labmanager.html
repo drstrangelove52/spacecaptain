@@ -186,6 +186,8 @@
   .machine-cat{font-family:var(--mono);font-size:13px;color:var(--text-dim);letter-spacing:2px;margin-bottom:8px}
   .machine-comment{font-size:14px;color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent);border:1px solid color-mix(in srgb,var(--accent) 20%,transparent);border-radius:4px;padding:6px 8px;margin-bottom:10px;display:none}
   .machine-stats{display:flex;gap:12px;margin-bottom:12px}
+  .machine-status{display:flex;align-items:center;gap:10px;margin-bottom:12px;font-family:var(--mono);font-size:13px;color:var(--text-dim)}
+  .machine-status select{flex:1;min-width:0;padding:4px 8px;font-weight:700}
   .machine-stat{font-family:var(--mono);font-size:13px;color:var(--text-dim)}
   .machine-stat strong{display:block;font-size:16px;color:var(--accent2);font-family:var(--display);font-weight:700}
   /* PERMISSIONS — neue Ansicht */
@@ -1762,7 +1764,7 @@ sudo ./install-service.sh</pre>
             <div class="help-article">
               <div class="help-article-title">Maschinenstatus manuell setzen</div>
               <div class="help-article-body">
-                Status ändern: Maschine bearbeiten → Feld «Status».
+                Status ändern: direkt auf der Maschinenkarte oder über Maschine bearbeiten → Feld «Status». Jeder Wechsel braucht eine <strong>Begründung</strong>. Sie steht mit altem und neuem Status und deinem Namen im Aktivitätslog; Gäste sehen sie nicht.
                 <div class="help-warn" style="margin-top:8px"><strong>Zugriff ist bei «Gesperrt» und «In Wartung» identisch gesperrt</strong> — Gäste können die Maschine in beiden Fällen nicht starten oder einschalten, es gibt hier keinen Unterschied. Der eigentliche Unterschied liegt allein in der <strong>Sichtbarkeit</strong>:</div>
                 <ul style="margin-top:10px">
                   <li><strong>Freigegeben</strong> — Teil des aktiven Bestands, normal nutzbar.</li>
@@ -4745,11 +4747,11 @@ function _machineCard(m) {
     ${mfrModel?`<div style="font-family:var(--mono);font-size:12px;color:var(--text-dim);margin-top:2px">${escHtml(mfrModel)}</div>`:''}
     ${m.comment?`<div class="machine-comment" style="display:block">⚠ ${escHtml(m.comment)}</div>`:''}
     ${sessionHtml}
-    <div class="machine-stats">
-      <div class="machine-stat"><select class="form-input" style="padding:2px 6px;font-weight:700;color:${statusColor}" title="Status ändern" onchange="setMachineStatus(${m.id},this.value,this)">${[['online','Freigegeben'],['offline','Gesperrt'],['maintenance','In Wartung']].map(([v,l])=>`<option value="${v}" ${m.status===v?'selected':''}>${l}</option>`).join('')}</select>Status</div>
-      ${m.plug_type!=='none'?`<div class="machine-stat"><strong style="color:${m.plug_on?'var(--success)':'var(--text-dim)'}">${m.plug_on==null?'—':m.plug_on?'EIN':'AUS'}</strong>Steckdose</div>`:''}
-      ${m.plug_type!=='none'?`<div class="machine-stat"><strong style="color:var(--accent2)">${m.power_w!=null?Math.round(m.power_w)+' W':'— W'}</strong>Verbrauch</div>`:''}
-    </div>
+    <label class="machine-status">Status<select class="form-input" style="color:${statusColor}" onchange="setMachineStatus(${m.id},this.value,this)">${[['online','Freigegeben'],['offline','Gesperrt'],['maintenance','In Wartung']].map(([v,l])=>`<option value="${v}" ${m.status===v?'selected':''}>${l}</option>`).join('')}</select></label>
+    ${m.plug_type!=='none'?`<div class="machine-stats">
+      <div class="machine-stat"><strong style="color:${m.plug_on?'var(--success)':'var(--text-dim)'}">${m.plug_on==null?'—':m.plug_on?'EIN':'AUS'}</strong>Steckdose</div>
+      <div class="machine-stat"><strong style="color:var(--accent2)">${m.power_w!=null?Math.round(m.power_w)+' W':'— W'}</strong>Verbrauch</div>
+    </div>`:''}
     ${idleBadge}
     ${m.plug_type!=='none'&&m.status==='online'?`<div style="display:flex;gap:6px;margin-bottom:8px;margin-top:${idleBadge?'8':'0'}px">
       <button class="btn ${m.plug_on?'btn-success-outline':'btn-success'} btn-sm" onclick="managerSwitchMachine(${m.id},'on',this)" style="flex:1;justify-content:center">⚡ EIN</button>
@@ -4846,12 +4848,40 @@ function formatDuration(min) {
   return `${Math.floor(min/60)}h ${Math.round(min%60)}min`;
 }
 
-async function setMachineStatus(id, status, sel) {
-  sel.disabled=true;
-  const res=await POST(`/machines/${id}/status`,{status});
-  sel.disabled=false;
-  if (res&&res.ok) { showToast('Status geändert','success'); await loadAll(); }
-  else await loadAll();
+const MACHINE_STATUS_LABELS={online:'Freigegeben',offline:'Gesperrt',maintenance:'In Wartung'};
+const STATUS_REASON_EXAMPLE={online:'z.B. Linse ersetzt, Testschnitt ok',offline:'z.B. Absaugung defekt',maintenance:'z.B. Ersatzteil bestellt'};
+const STATUS_REASON_HINT='Steht im Aktivitätslog, Gäste sehen sie nicht.';
+
+// Statuswechsel nur mit Begründung (prüft auch der Server). Das Auswahlfeld zeigt bis dahin den alten Status, egal wie der Dialog geschlossen wird
+function setMachineStatus(id, status, sel) {
+  const m=cache.machines.find(x=>x.id===id); if (!m) return;
+  sel.value=m.status;
+  openModal(`${m.name}: ${MACHINE_STATUS_LABELS[status]}`,`
+    <div style="margin-bottom:14px;color:var(--text-mid)">Status ändern von <strong>${MACHINE_STATUS_LABELS[m.status]}</strong> auf <strong>${MACHINE_STATUS_LABELS[status]}</strong>.</div>
+    <div class="form-group"><label class="form-label" for="ms-reason">Begründung *</label>
+      <input class="form-input" id="ms-reason" maxlength="300" autocomplete="off" placeholder="${STATUS_REASON_EXAMPLE[status]}" onkeydown="if(event.key==='Enter'&&!event.isComposing){event.preventDefault();window._mc&&window._mc()}">
+      <div style="font-size:13px;color:var(--text-dim);margin-top:4px">${STATUS_REASON_HINT}</div></div>
+  `, async()=>{
+    const reason=_statusReason('ms-reason'); if (!reason) return;
+    const retry=window._mc; window._mc=null;      // kein doppeltes Absenden
+    const res=await POST(`/machines/${id}/status`,{status,reason});
+    if (!res) { window._mc=retry; return; }
+    closeModal(); showToast('Status geändert','success'); await loadAll();
+  }, 'Status ändern');
+  setTimeout(()=>document.getElementById('ms-reason')?.focus(),50);
+}
+
+function _statusReason(inputId) {
+  const el=document.getElementById(inputId), reason=el.value.trim();
+  if (!reason) { showToast('Bitte begründen, warum der Status geändert wird','error'); el.scrollIntoView({block:'center'}); el.focus(); }
+  return reason;
+}
+
+// Bearbeiten-Formular: Begründung nur zeigen, wenn der Status vom gespeicherten abweicht
+function _syncStatusReason(oldStatus) {
+  const status=document.getElementById('e-status').value;
+  document.getElementById('e-reason-row').style.display=status!==oldStatus?'':'none';
+  document.getElementById('e-reason').placeholder=STATUS_REASON_EXAMPLE[status];
 }
 
 async function managerSwitchMachine(id, action, btn, openSpace=false) {
@@ -5038,7 +5068,7 @@ function editMachine(id) {
     ${_inventoryOn?`
     <input type="hidden" id="e-cat" value="${escHtml(m.category||'Sonstiges')}"><input type="hidden" id="e-loc" value="${escHtml(m.location||'')}">
     <div class="form-row">
-      <div class="form-group"><label class="form-label">Status</label><select class="form-input" id="e-status"><option value="online" ${m.status==='online'?'selected':''}>Freigegeben</option><option value="offline" ${m.status==='offline'?'selected':''}>Gesperrt</option><option value="maintenance" ${m.status==='maintenance'?'selected':''}>In Wartung</option></select></div>
+      <div class="form-group"><label class="form-label">Status</label><select class="form-input" id="e-status" onchange="_syncStatusReason('${m.status}')"><option value="online" ${m.status==='online'?'selected':''}>Freigegeben</option><option value="offline" ${m.status==='offline'?'selected':''}>Gesperrt</option><option value="maintenance" ${m.status==='maintenance'?'selected':''}>In Wartung</option></select></div>
       <div class="form-group"><label class="form-label">Seriennummer</label><input class="form-input" id="e-serial" value="${escHtml(m.serial_number||'')}"></div>
     </div>
     <div class="form-row">
@@ -5049,7 +5079,7 @@ function editMachine(id) {
     `:`
     <div class="form-row">
       <div class="form-group"><label class="form-label" title="Art der Maschine (z.B. Laser, CNC) — für Filter, Symbole und Auswertungen">Kategorie</label><select class="form-input" id="e-cat">${_catOptions(m.category)}</select></div>
-      <div class="form-group"><label class="form-label">Status</label><select class="form-input" id="e-status"><option value="online" ${m.status==='online'?'selected':''}>Freigegeben</option><option value="offline" ${m.status==='offline'?'selected':''}>Gesperrt</option><option value="maintenance" ${m.status==='maintenance'?'selected':''}>In Wartung</option></select></div>
+      <div class="form-group"><label class="form-label">Status</label><select class="form-input" id="e-status" onchange="_syncStatusReason('${m.status}')"><option value="online" ${m.status==='online'?'selected':''}>Freigegeben</option><option value="offline" ${m.status==='offline'?'selected':''}>Gesperrt</option><option value="maintenance" ${m.status==='maintenance'?'selected':''}>In Wartung</option></select></div>
     </div>
     <div class="form-row">
       <div class="form-group"><label class="form-label">Hersteller</label><input class="form-input" id="e-mfr" value="${escHtml(m.manufacturer||'')}"></div>
@@ -5060,6 +5090,7 @@ function editMachine(id) {
       <div class="form-group"><label class="form-label" title="Wo die Maschine steht">${_locWord()}</label><select class="form-input" id="e-loc">${_locOptions(m.location||'')}</select></div>
     </div>
     `}
+    <div class="form-group" id="e-reason-row" style="display:none"><label class="form-label" for="e-reason">Begründung für den neuen Status *</label><input class="form-input" id="e-reason" maxlength="300" autocomplete="off"><div style="font-size:13px;color:var(--text-dim);margin-top:4px">${STATUS_REASON_HINT}</div></div>
     <div class="form-group"><label class="form-label">Kommentar / Hinweis</label><textarea class="form-input" id="e-comment" rows="2" placeholder="z.B. Linse verschmutzt">${escHtml(m.comment||'')}</textarea></div>
     <div class="form-group"><label class="form-label">Dokumentations-Link</label><input class="form-input" id="e-doc-url" type="url" placeholder="https://..." value="${escHtml(m.doc_url||'')}"></div>
     <div class="form-group"><label class="form-label">Sicherheitshinweise</label><textarea class="form-input" id="e-safety" rows="3" placeholder="z.B. Schutzbrille · Gehörschutz · Haare zurückbinden">${escHtml(m.safety_notes||'')}</textarea></div>
@@ -5108,6 +5139,9 @@ function editMachine(id) {
     </div>
   `, async()=>{
     if (!_requireIdlePolicy('e')) return;      // vor den Plug-Änderungen, sonst wäre nur die Hälfte gespeichert
+    const status=document.getElementById('e-status').value;
+    const status_reason=status!==m.status?_statusReason('e-reason'):null;
+    if (status!==m.status&&!status_reason) return;
     // Plug-Diff berechnen
     const origIds = new Set(_editMachinePlugsOrig.map(p=>p.id));
     const newIds  = new Set(_editMachinePlugs.map(p=>p.id));
@@ -5124,7 +5158,8 @@ function editMachine(id) {
     const purchase_date=document.getElementById('e-purchase-date')?.value||null;
     const value_new=document.getElementById('e-value-new')?.value;
     const owner_id=document.getElementById('e-owner')?.value;
-    const payload={name:document.getElementById('e-name').value.trim(),category:document.getElementById('e-cat').value,status:document.getElementById('e-status').value,manufacturer:document.getElementById('e-mfr').value.trim()||null,model:document.getElementById('e-model').value.trim()||null,serial_number:document.getElementById('e-serial').value.trim()||null,location:document.getElementById('e-loc').value.trim(),comment:document.getElementById('e-comment').value.trim()||null,doc_url:document.getElementById('e-doc-url').value.trim()||null,safety_notes:document.getElementById('e-safety').value.trim()||null,idle_power_w:idle_w?parseFloat(idle_w):null,idle_timeout_min:idle_t?parseInt(idle_t):null,plug_poll_interval_sec:poll_s?Math.max(10,parseInt(poll_s)):60,training_required,force_off_on_close,purchase_date,value_new:value_new?parseFloat(value_new):null,owner_id:owner_id?parseInt(owner_id):null};
+    const payload={name:document.getElementById('e-name').value.trim(),category:document.getElementById('e-cat').value,manufacturer:document.getElementById('e-mfr').value.trim()||null,model:document.getElementById('e-model').value.trim()||null,serial_number:document.getElementById('e-serial').value.trim()||null,location:document.getElementById('e-loc').value.trim(),comment:document.getElementById('e-comment').value.trim()||null,doc_url:document.getElementById('e-doc-url').value.trim()||null,safety_notes:document.getElementById('e-safety').value.trim()||null,idle_power_w:idle_w?parseFloat(idle_w):null,idle_timeout_min:idle_t?parseInt(idle_t):null,plug_poll_interval_sec:poll_s?Math.max(10,parseInt(poll_s)):60,training_required,force_off_on_close,purchase_date,value_new:value_new?parseFloat(value_new):null,owner_id:owner_id?parseInt(owner_id):null};
+    if (status_reason) Object.assign(payload,{status,status_reason});    // unverändert: nicht mitschicken, sonst würde ein inzwischen geänderter Status überschrieben
     const groupEl=document.getElementById('e-group');
     if (groupEl) payload.group_id=parseInt(groupEl.value)||null;
     const oldGroup=m.group_id||null;

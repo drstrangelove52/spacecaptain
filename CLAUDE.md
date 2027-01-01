@@ -324,6 +324,10 @@ Eine Gruppe (`machine_groups`, `machines.group_id` ohne DB-FK, höchstens eine j
 - Backup: `machine_groups` + `group_name` je Maschine; fehlt `group_name` (ältere Backups), bleibt die Zuordnung beim Overwrite bestehen.
 - Tests: `tests/test_machine_groups.py`.
 
+## Statuswechsel nur mit Begründung
+
+Jeder Wechsel Freigegeben/Gesperrt/In Wartung braucht eine Begründung (Entscheidung), auch das Freigeben. `services/machine_status.py`: `require_reason()` (400, max. 300 Zeichen) und `log_status_change()` (LogType `machine_updated`, Begründung in `meta["comment"]`). **Jeder Weg, der `machine.status` ändert, muss beide nutzen**: `POST /machines/{id}/status` (`reason`), `PATCH /machines/{id}` (`status_reason`, nur bei echtem Wechsel), MCP `set_machine_status` (`reason`); der CSV-Import ist von der Pflicht ausgenommen und loggt je Maschine «CSV-Import». Backup-Restore loggt nichts. Die Begründung ist intern; für Gäste ist `machines.comment` da. Das Bearbeiten-Formular schickt den Status nur bei Änderung mit. Tests: `tests/test_machine_status.py`.
+
 ## Berechtigungshistorie (UI)
 
 `GET /permissions/history?guest_id=X` gibt den neuesten `ActivityLog`-Eintrag pro Maschine zurück (Typ `permission_granted` / `permission_revoked`). Der `comment` kommt aus `entry.meta["comment"]`. Das UI zeigt diesen Kommentar in der Berechtigungsmatrix.
