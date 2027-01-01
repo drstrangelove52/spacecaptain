@@ -274,9 +274,8 @@ async def set_room_status(
     open_val = bool(payload.get("open", False))
     if open_val:
         await open_room(db, user_id=current_user.id)
-    else:
-        await close_room(db, user_id=current_user.id)
-    return {"room_open": open_val}
+        return {"room_open": True, "failed": []}
+    return {"room_open": False, "failed": await close_room(db, user_id=current_user.id)}
 
 
 @router.post("/mcp/regenerate-token", response_model=SettingsOut)

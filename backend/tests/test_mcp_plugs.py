@@ -9,7 +9,7 @@ KEY = {"X-MCP-Key": "test-key"}
 @pytest_asyncio.fixture
 async def plug_id(session_factory):
     async with session_factory() as s:
-        s.add(SystemSettings(id=1, mcp_enabled=True, mcp_api_token="test-key"))
+        s.add(SystemSettings(id=1, mcp_enabled=True, mcp_api_token="test-key", room_open=True))
         plug = Plug(name="Plug 1", plug_type="shelly", plug_ip="10.0.0.5")
         s.add_all([plug, Plug(name="Plug 2", plug_type="mystrom", plug_ip="10.0.0.6")])
         await s.flush()

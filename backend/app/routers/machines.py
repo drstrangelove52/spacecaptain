@@ -24,6 +24,8 @@ from app.services.auth import get_current_user
 from app.services import logger as log_svc
 from app.services import inventory as inv_svc
 from app.services.plug import get_plug_status, switch_plug, switch_all_machine_plugs
+from app.services.room import open_room, require_open
+from app.services.system_settings import get_system_settings
 from app.config import APP_TIMEZONE
 
 def _local_iso(dt):
@@ -447,16 +449,23 @@ async def plug_status(
 async def manager_switch(
     machine_id: int,
     action: str = Query(...),
+    open_space: bool = Query(False),
     db: AsyncSession = Depends(get_db),
     current: User = Depends(get_current_user),
 ):
-    """Manager kann Maschine direkt ein/ausschalten."""
+    """Manager kann Maschine direkt ein/ausschalten. EIN nur bei offenem Raum;
+    open_space=true öffnet ihn im selben Schritt (Rückfrage im UI)."""
     result = await db.execute(select(Machine).where(Machine.id == machine_id))
     machine = result.scalar_one_or_none()
     if not machine:
         raise HTTPException(404, "Nicht gefunden")
     if action not in ("on", "off"):
         raise HTTPException(400, "action muss 'on' oder 'off' sein")
+    opening = False
+    if action == "on":
+        opening = open_space and not (await get_system_settings(db)).room_open
+        if not opening:
+            await require_open(db)
 
     # Energie VOR dem Ausschalten messen (danach liefert der Plug 0W)
     energy_wh = None
@@ -469,6 +478,8 @@ async def manager_switch(
     ok, msg = await switch_all_machine_plugs(machine, action, db)
 
     if ok:
+        if opening:                                    # erst nach Erfolg: ein Steckerfehler öffnet den Raum nicht
+            await open_room(db, user_id=current.id, reason=f"beim Einschalten von {machine.name}")
         if action == "on":
             try:
                 await start_manager_session(db, machine, current.id)

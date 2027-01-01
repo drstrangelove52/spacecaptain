@@ -374,7 +374,7 @@ async def set_room(open: bool) -> dict:
 
 @mcp.tool()
 async def switch_plug(plug_id: int, action: str) -> dict:
-    """Plug schalten: action = 'on' oder 'off'."""
+    """Plug schalten: action = 'on' oder 'off'. Gehört der Plug zu einer Maschine, geht 'on' nur bei geöffnetem Raum."""
     return await _post(f"/plugs/{plug_id}/switch", {"action": action})
 
 

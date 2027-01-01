@@ -9,7 +9,7 @@ from app.models import (Machine, Guest, ActivityLog, MaintenanceInterval,
                          MaintenanceRecord, EmergencyState, MachineQueue, QueueStatus, User,
                          Permission, NtfyTopic, Plug, Announcement, MachineSession,
                          AutomationRule, RuleCondition, MachineCategory, MachineLocation,
-                         MachineOwner, SessionEndedBy, Battery)
+                         MachineOwner, MachinePlug, SessionEndedBy, Battery)
 from app.services.inventory import positions_info
 from app.services.system_settings import get_system_settings
 from app.config import APP_TIMEZONE
@@ -136,7 +136,8 @@ async def mcp_set_room(payload: dict, db: AsyncSession = Depends(get_db), _=Depe
     if open_val:
         await open_room(db, user_id=await _mcp_user_id(db))
     else:
-        await close_room(db, user_id=await _mcp_user_id(db))
+        failed = await close_room(db, user_id=await _mcp_user_id(db))
+        return {"room_open": False, "ok": not failed, "failed": failed}
     return {"room_open": open_val, "ok": True}
 
 
@@ -1136,7 +1137,8 @@ async def mcp_test_plug(
     plug_id: int, payload: dict,
     db: AsyncSession = Depends(get_db), _=Depends(require_mcp),
 ):
-    """Plug schalten (action: 'on' oder 'off'). Funktioniert auch für zugewiesene Plugs."""
+    """Plug schalten (action: 'on' oder 'off'). Funktioniert auch für zugewiesene Plugs,
+    EIN dort nur bei offenem Raum (wie im UI)."""
     from app.services.plug import switch_plug
     from types import SimpleNamespace
     plug = await db.get(Plug, plug_id)
@@ -1145,6 +1147,12 @@ async def mcp_test_plug(
     action = payload.get("action", "on")
     if action not in ("on", "off"):
         raise HTTPException(400, "action muss 'on' oder 'off' sein")
+    if action == "on":
+        assigned = (await db.execute(select(Machine.id).where(Machine.plug_id == plug_id))).scalars().first() \
+            or (await db.execute(select(MachinePlug.id).where(MachinePlug.plug_id == plug_id))).scalars().first()
+        if assigned:
+            from app.services.room import require_open
+            await require_open(db)
     proxy = SimpleNamespace(plug_type=plug.plug_type, plug_ip=plug.plug_ip, plug_token=plug.plug_token)
     ok, msg = await switch_plug(proxy, action)
     return {"ok": ok, "plug": plug.name, "action": action, "message": msg}

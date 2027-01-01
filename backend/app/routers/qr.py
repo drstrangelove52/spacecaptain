@@ -61,6 +61,9 @@ async def manual_plug_toggle(
     machine = result.scalar_one_or_none()
     if not machine:
         raise HTTPException(404, "Maschine nicht gefunden")
+    if action == "on":
+        from app.services.room import require_open
+        await require_open(db)
 
     ok, msg = await switch_all_machine_plugs(machine, action, db)
     log_type = LogType.plug_on if action == "on" else LogType.plug_off

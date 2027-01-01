@@ -169,7 +169,9 @@ Smart Plugs lassen sich mit der Taste am Gehäuse schalten. SpaceCaptain **melde
 ## Raum-Logik
 
 - `force_off_on_close` Flag pro Maschine: beim Raumschluss werden nur Maschinen mit diesem Flag ausgeschaltet (z.B. Kaffeemaschine, Lötstation). 3D-Drucker laufen über Nacht weiter.
-- Laufende Maschinen-Sessions werden beim Raumschluss **nicht** unterbrochen (by design). Der Gast kann die Maschine noch ausschalten, neue Sessions sind aber gesperrt.
+- **Einschalten nur bei offenem Raum, auch für Lab Manager (Entscheidung):** `require_open()` in `services/room.py` (409) in `/machines/{id}/switch`, `/qr/plug/toggle` und MCP `switch_plug` (Plugs mit Maschine). Grund: eine nach dem Schliessen eingeschaltete Maschine würde `force_off_on_close` nicht mehr erfassen und unbemerkt anbleiben. Das UI fragt nach und öffnet mit `open_space=true` im selben Schritt. Ausschalten geht immer; Automationsregeln und der Test freier Plugs sind ausgenommen. Neue Schaltwege müssen dieselbe Prüfung haben.
+- Vor dem Schliessen zeigt das UI die eingeschalteten Maschinen (`/machines/live`, nur dort steht der Steckerzustand); `close_room()` gibt die Namen zurück, die sich nicht ausschalten liessen (Session läuft weiter, Log-Typ `error`). Tests: `tests/test_room_switch.py`.
+- Laufende Maschinen-Sessions ohne dieses Flag werden beim Raumschluss **nicht** unterbrochen (by design). Der Gast kann die Maschine noch ausschalten, neue Sessions sind aber gesperrt.
 - Gast-App: HTTP 403 vom Backend enthält `detail: "Raum ist geschlossen"` und wird im UI als eigenes Panel angezeigt (kein stiller Logout).
 
 ## Maschinenkategorien, Standorte und Eigentümer

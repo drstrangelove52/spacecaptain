@@ -210,6 +210,17 @@ Klick auf eine Maschinenkarte öffnet die Detailansicht. Über **Bearbeiten** k�
 
 In der Bearbeitungsmaske kann der Status auf **Offline** oder **Wartung** gesetzt werden. Maschinen im Wartungsmodus sind für Gäste nicht zugänglich.
 
+### Ein- und Ausschalten, Makerspace öffnen und schliessen
+
+Maschinen lassen sich **nur bei geöffnetem Makerspace einschalten**, auch von Lab Managern. So bleibt nach dem Schliessen nichts unbemerkt an. Ist geschlossen, fragt SpaceCaptain nach: **Öffnen und einschalten** erledigt beides. Ausschalten geht immer. Ausgenommen sind Automationsregeln und die Taste am Stecker selbst.
+
+Beim **Schliessen** (Dashboard) erscheint eine Liste, falls noch Maschinen eingeschaltet sind:
+
+- **Werden ausgeschaltet:** alle mit «Bei Raumschluss ausschalten»
+- **Laufen weiter:** die übrigen, z. B. ein Druck über Nacht. Ankreuzen, was auch ausgeschaltet werden soll.
+
+Lässt sich eine Maschine nicht ausschalten, wird sie danach genannt: bitte vor Ort prüfen.
+
 ### QR-Token erneuern
 
 Jede Maschine hat einen eindeutigen QR-Token. Über **QR erneuern** wird ein neuer Token generiert — alle bestehenden QR-Code-Ausdrucke werden damit ungültig und müssen neu ausgedruckt werden.

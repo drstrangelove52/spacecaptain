@@ -2229,6 +2229,8 @@ sudo ./install-service.sh</pre>
                   <li><strong>Manuell</strong> über «🟢 Öffnen» / «🔴 Schliessen» gesetzt werden</li>
                   <li><strong>Automatisch</strong> beim ersten Gast-Login des Tages geöffnet werden (konfigurierbar unter Einstellungen → «Automatisch öffnen»)</li>
                 </ul>
+                <strong>Maschinen lassen sich nur einschalten, wenn geöffnet ist</strong>, auch von Lab Managern. Ist geschlossen, fragt SpaceCaptain nach und öffnet auf Wunsch gleich mit («Öffnen und einschalten»). Ausschalten geht immer. Ausnahmen: Automationsregeln und die Taste am Stecker selbst.<br><br>
+                Beim Schliessen siehst du, was noch eingeschaltet ist: Maschinen mit «Bei Raumschluss ausschalten» gehen aus, die übrigen (z.B. ein Druck über Nacht) laufen weiter, ausser du kreuzt sie an. Lässt sich eine Maschine nicht ausschalten, wird sie danach genannt.<br><br>
                 Regeln mit der Bedingung «Raum geöffnet» werden nur ausgeführt wenn der Status aktiv ist — ideal für Spaces die nicht täglich geöffnet sind.
               </div>
             </div>
@@ -4836,10 +4838,26 @@ async function setMachineStatus(id, status, sel) {
   else await loadAll();
 }
 
-async function managerSwitchMachine(id, action, btn) {
+async function managerSwitchMachine(id, action, btn, openSpace=false) {
+  if (action==='on' && !openSpace) {
+    // Einschalten nur bei offenem Raum (der Server lehnt es sonst ab): frischen Status holen, er kann im Browser veraltet sein
+    const room=await GET('/settings/room');
+    if (!room) return;
+    _setRoomStatus(room.room_open);
+    if (!room.room_open) {
+      const m=cache.machines.find(x=>x.id===id);
+      openModal(`${_spaceName} ist geschlossen`,`
+        <p style="margin:0 0 10px;line-height:1.5">Maschinen lassen sich nur einschalten, wenn geöffnet ist. Gäste können danach ebenfalls Maschinen benutzen.</p>
+        <p style="margin:0;line-height:1.5;color:var(--text-dim)">Bitte am Schluss wieder schliessen: Dabei werden die Maschinen mit «Bei Raumschluss ausschalten» ausgeschaltet.${m&&!m.force_off_on_close?`<br><strong style="color:var(--accent)">${escHtml(m.name)} gehört nicht dazu und läuft nach dem Schliessen weiter.</strong>`:''}</p>`,
+        ()=>{ closeModal(); managerSwitchMachine(id,'on',btn,true); },'Öffnen und einschalten',null,'display');
+      return;
+    }
+  }
   const origHtml=btn.innerHTML; btn.disabled=true; btn.textContent='…';
-  const res=await POST(`/machines/${id}/switch?action=${action}`);
+  const res=await POST(`/machines/${id}/switch?action=${action}${openSpace?'&open_space=true':''}`);
   btn.disabled=false; btn.innerHTML=origHtml;
+  if (res&&!res.ok) showToast(`${res.machine}: ${res.message||'Fehler beim Schalten'}`,'error');
+  if (res&&res.ok&&openSpace) _setRoomStatus(true);
   if (res&&res.ok) { showToast(`${res.machine}: ${action==='on'?'Eingeschaltet':'Ausgeschaltet'}`,'success'); await loadAll(); }
 }
 
@@ -6962,14 +6980,55 @@ function renderRoomStatus() {
   }
 }
 
+function _setRoomStatus(open) {
+  if (_roomStatus.room_open !== open) _roomStatus.room_open_since = open ? new Date().toISOString() : null;
+  _roomStatus.room_open = open;
+  renderRoomStatus();
+}
+
 async function setRoomStatus(open) {
-  const data = await POST('/settings/room', {open});
-  if (data !== null) {
-    _roomStatus.room_open = data.room_open;
-    _roomStatus.room_open_since = open ? new Date().toISOString() : null;
-    renderRoomStatus();
-    showToast(open ? `${_spaceName} geöffnet` : `${_spaceName} geschlossen`, open ? 'success' : 'warn');
+  if (!open) {
+    // Vor dem Schliessen zeigen, was noch eingeschaltet ist. Ist alles aus, ohne Rückfrage schliessen.
+    const btn = document.getElementById('room-btn-close'); btn.disabled = true;
+    const ms = await GET('/machines/live');              // nur /live kennt den Steckerzustand
+    btn.disabled = false;
+    if (!ms && !confirm('Es lässt sich nicht abfragen, welche Maschinen eingeschaltet sind. Trotzdem schliessen?')) return;
+    const unknown = m => m.plug_supported && m.plug_error === 'unreachable';
+    const on = (ms || []).filter(m => m.plug_type !== 'none' && (m.plug_on || (unknown(m) && m.session_started_at)));
+    if (on.length) return _confirmCloseRoom(on, unknown);
   }
+  await _sendRoomStatus(open);
+}
+
+function _confirmCloseRoom(on, unknown) {
+  const row = (m, box) => `<label style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);cursor:${box?'pointer':'default'}">
+    ${box?`<input type="checkbox" class="room-off" value="${m.id}" style="width:16px;height:16px;flex:none">`:''}
+    <span style="flex:1;min-width:0">${escHtml(m.name)}</span>
+    <span style="color:var(--text-dim);white-space:nowrap">${unknown(m)?'⚠ Stecker nicht erreichbar':m.power_w!=null?Math.round(m.power_w)+' W':'eingeschaltet'}</span></label>`;
+  const off = on.filter(m => m.force_off_on_close), stay = on.filter(m => !m.force_off_on_close);
+  openModal(`${_spaceName} schliessen`, `
+    ${stay.length?`<div class="form-label">Laufen weiter</div>
+      <div style="color:var(--text-dim);margin-bottom:4px">Ankreuzen, was auch ausgeschaltet werden soll.</div>${stay.map(m=>row(m,true)).join('')}`:''}
+    ${off.length?`<div class="form-label" style="margin-top:${stay.length?'18':'0'}px">Werden ausgeschaltet</div>${off.map(m=>row(m,false)).join('')}`:''}`,
+    async () => {
+      const ids = [...document.querySelectorAll('.room-off:checked')].map(x => +x.value);
+      closeModal();
+      const res = await Promise.all(ids.map(id => POST(`/machines/${id}/switch?action=off`)));
+      const failed = ids.filter((id, i) => !res[i]?.ok).map(id => on.find(m => m.id === id).name);
+      await _sendRoomStatus(false, failed);
+      await loadAll();
+    }, 'Schliessen', null, 'input');
+}
+
+async function _sendRoomStatus(open, failed = []) {
+  const data = await POST('/settings/room', {open});
+  if (data === null) return;
+  _setRoomStatus(data.room_open);
+  failed = [...failed, ...(data.failed || [])];
+  if (failed.length) { openModal('Bitte vor Ort prüfen', `<p style="margin:0 0 8px;line-height:1.5">${escHtml(_spaceName)} ist geschlossen, aber diese Maschinen liessen sich nicht ausschalten (Stecker nicht erreichbar?):</p>
+    <ul style="margin:0 0 0 20px">${[...new Set(failed)].map(n=>`<li><strong>${escHtml(n)}</strong></li>`).join('')}</ul>`, closeModal, 'Verstanden', null, 'display');
+    document.querySelector('#modal-footer .btn-ghost').remove(); }
+  else showToast(open ? `${_spaceName} geöffnet` : `${_spaceName} geschlossen`, open ? 'success' : 'warn');
 }
 
 // ── Regelwerk ─────────────────────────────────────────────────────────────────
